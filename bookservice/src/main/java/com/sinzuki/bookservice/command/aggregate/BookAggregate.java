@@ -1,10 +1,12 @@
 package com.sinzuki.bookservice.command.aggregate;
 
 import com.sinzuki.bookservice.command.command.CreateBookCommand;
+import com.sinzuki.bookservice.command.command.DeleteBookCommand;
+import com.sinzuki.bookservice.command.command.UpdateBookCommand;
 import com.sinzuki.bookservice.command.event.BookCreatedEvent;
-import lombok.Getter;
+import com.sinzuki.bookservice.command.event.BookDeletedEvent;
+import com.sinzuki.bookservice.command.event.BookUpdatedEvent;
 import lombok.NoArgsConstructor;
-import lombok.Setter;
 import org.axonframework.commandhandling.CommandHandler;
 import org.axonframework.eventsourcing.EventSourcingHandler;
 import org.axonframework.modelling.command.AggregateIdentifier;
@@ -14,8 +16,6 @@ import org.springframework.beans.BeanUtils;
 
 @Aggregate
 @NoArgsConstructor
-@Getter
-@Setter
 public class BookAggregate {
     @AggregateIdentifier
     private String id;
@@ -28,10 +28,26 @@ public class BookAggregate {
 
     @CommandHandler
     public BookAggregate(CreateBookCommand command) {
-        BookCreatedEvent bookCreatedEvent = new BookCreatedEvent();
-        BeanUtils.copyProperties(command, bookCreatedEvent); //truyền object gốc vào object target
+        BookCreatedEvent bookCreateEvent = new BookCreatedEvent();
+        BeanUtils.copyProperties(command, bookCreateEvent); //truyền object gốc vào object target
 
-        AggregateLifecycle.apply(bookCreatedEvent); //public 1 event - dispatch event
+        AggregateLifecycle.apply(bookCreateEvent); //public 1 event - dispatch event
+    }
+
+    @CommandHandler
+    public void handle(UpdateBookCommand command) {
+        BookUpdatedEvent bookUpdatedEvent = new BookUpdatedEvent();
+        BeanUtils.copyProperties(command, bookUpdatedEvent);
+
+        AggregateLifecycle.apply(bookUpdatedEvent);
+    }
+
+    @CommandHandler
+    public void handle(DeleteBookCommand command) {
+        BookDeletedEvent bookDeletedEvent = new BookDeletedEvent();
+        BeanUtils.copyProperties(command, bookDeletedEvent);
+
+        AggregateLifecycle.apply(bookDeletedEvent);
     }
 
     @EventSourcingHandler
@@ -42,5 +58,16 @@ public class BookAggregate {
         this.isReady = event.getIsReady();
     }
 
+    @EventSourcingHandler
+    public void on(BookUpdatedEvent event) {
+        this.id = event.getId();
+        this.name = event.getName();
+        this.author = event.getAuthor();
+        this.isReady = event.getIsReady();
+    }
 
+    @EventSourcingHandler
+    public void on(BookDeletedEvent event) {
+        this.id = event.getId();
+    }
 }
