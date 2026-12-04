@@ -22,11 +22,13 @@ The local working copy currently contains:
 - `commonservice`
 - `discoveryserver`
 - `employeeservice`
+- `api-gateway`
 
-All four services use Java 21 and Spring Boot 3.5.16 in their Maven
+All five services use Java 21 and Spring Boot 3.5.16 in their Maven
 descriptors. The Book, Employee, and Discovery services use Spring Cloud
-2025.0.3. Each service has its own Maven wrapper and test source tree. The root
-`README.md` now documents local configuration and test commands.
+2025.0.3. The Gateway also uses Spring Cloud 2025.0.3. Each service has its
+own Maven wrapper and test source tree. The root `README.md` documents local
+configuration and test commands.
 
 At the time this plan was written, the GitHub root listing for Event-Libris
 showed `bookservice`, `commonservice`, and `discoveryserver`, but not
@@ -209,19 +211,38 @@ outside source code.
 
 ### Phase 2 - API Gateway and service discovery
 
-**Status:** Not started
+**Status:** In progress
 
-- [ ] Confirm the current Discovery service configuration and service
+- [x] Confirm the current Discovery service configuration and service
       registration behavior.
-- [ ] Add an API Gateway service if it is still missing after Phase 0.
-- [ ] Route only to services and endpoints that actually exist.
-- [ ] Add and test the planned request controls (such as rate limiting) only
-      after identifying their required infrastructure and intended limits.
-- [ ] Verify gateway-to-service routing and service discovery with tests or a
+- [x] Add an API Gateway service if it is still missing after Phase 0.
+- [x] Route only to services and endpoints that actually exist.
+- [ ] Complete live Redis-backed verification of the request rate limiter;
+      the Redis token-bucket policy is configured and HTTP 429 behavior is
+      covered with a mocked limiter, but Redis could not be started locally.
+- [x] Verify gateway-to-service routing and service discovery with tests or a
       repeatable local smoke-test procedure.
 
 **Exit criteria:** services register with Discovery and the Gateway can route
 to the available APIs using documented configuration.
+
+**Progress (2026-12-04):**
+
+- Added `api-gateway` on Spring Boot `3.5.16` / Spring Cloud `2025.0.3` with
+  Spring Cloud Gateway WebFlux, Eureka discovery, and load balancing. Explicit
+  routes expose only the existing Book and Employee API paths; service URIs
+  and Gateway port can be overridden through environment variables.
+- Added Gateway context and HTTP routing integration tests. Tests pass with
+  a local stub backend and do not depend on Eureka being available.
+- Live verification: Discovery started and Book, Employee, and API Gateway
+  all appeared in the Eureka registry. Through the Gateway, both service
+  endpoints passed create, detail, update, delete, and not-found (404) checks.
+- Adopted the reference Gateway's Redis token-bucket policy: 10 requests per
+  second, burst capacity 20, one requested token per request, keyed by remote
+  client IP. Added Redis reactive client configuration and a Gateway test for
+  HTTP 429 behavior. A live Redis-backed rate-limit check remains pending
+  because no Redis server or responsive Docker engine is available in this
+  environment; the automated Gateway tests mock the limiter decision.
 
 ### Phase 3 - Borrowing workflow and Saga
 
@@ -325,7 +346,7 @@ match the implementation.
 | Book management with CQRS/Event Sourcing | `bookservice` | `bookservice` | 1 |
 | Employee management with CQRS/Event Sourcing | `employeeservice` | Local `employeeservice`; reconcile remote branch first | 0-1 |
 | Service registration/discovery | `discoverserver` | `discoveryserver` | 2 |
-| API routing and request controls | `apigateway` | New service if absent | 2 |
+| API routing and request controls | `apigateway` | `api-gateway` (routing and Redis rate limiting implemented; live Redis verification pending) | 2 |
 | Borrowing workflow and Saga | `borrowingservice` | New service | 3 |
 | User authentication/authorization | `userservice` | New service or agreed auth integration | 4 |
 | Event-based notifications | `notificationservice` | New service | 5 |
@@ -352,7 +373,7 @@ match the implementation.
 |---|---|---|
 | 0 - Baseline and reconciliation | Complete | Local main matches origin/main; local-only Employee work preserved. Baseline Common compilation issue was resolved in Phase 1; Discovery baseline test passed. |
 | 1 - Foundations and existing services | Complete | Aligned Spring Boot 3.5.16, Spring Cloud 2025.0.3, and Axon 4.13.2; removed unused Guava/AOP dependencies; documented and externalized environment-specific settings. Common (3), Book (13), Employee (13), Discovery (1) tests pass. Book/Employee HTTP API tests and upgraded-version Axon CRUD checks pass. |
-| 2 - Gateway and discovery | Not started | |
+| 2 - Gateway and discovery | In progress | Gateway routes and Eureka registration verified for Book and Employee, in automated tests and live Axon/Eureka smoke test. Redis token-bucket limits (10/s, burst 20, per client IP) are configured and 429 behavior is tested with a mocked limiter; live Redis-backed verification remains pending. |
 | 3 - Borrowing workflow and Saga | Not started | |
 | 4 - User identity and authorization | Not started | |
 | 5 - Notifications and messaging | Not started | |

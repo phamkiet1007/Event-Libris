@@ -1,0 +1,40 @@
+spring:
+  application:
+    name: apigateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: books
+              uri: ${BOOK_SERVICE_URI:lb://bookservice}
+              predicates:
+                - Path=/api/v1/books,/api/v1/books/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@remoteAddressKeyResolver}"
+                    redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_REPLENISH_RATE:10}
+                    redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST_CAPACITY:20}
+                    redis-rate-limiter.requestedTokens: 1
+            - id: employees
+              uri: ${EMPLOYEE_SERVICE_URI:lb://employeeservice}
+              predicates:
+                - Path=/api/v1/employees,/api/v1/employees/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@remoteAddressKeyResolver}"
+                    redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_REPLENISH_RATE:10}
+                    redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST_CAPACITY:20}
+                    redis-rate-limiter.requestedTokens: 1
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+server:
+  port: ${API_GATEWAY_PORT:8080}
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_SERVER_URL:http://localhost:8761/eureka/}
