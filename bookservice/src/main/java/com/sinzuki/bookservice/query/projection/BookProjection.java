@@ -8,17 +8,20 @@ import com.sinzuki.bookservice.query.queries.GetAllBookQuery;
 import com.sinzuki.bookservice.query.queries.GetBookDetailQuery;
 import org.axonframework.queryhandling.QueryHandler;
 import org.springframework.beans.BeanUtils;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Component
 public class BookProjection {
 
-    @Autowired
-    private BookRepository bookRepository;
+    private final BookRepository bookRepository;
+
+    public BookProjection(BookRepository bookRepository) {
+        this.bookRepository = bookRepository;
+    }
 
     @QueryHandler
     public List<BookResponseModel> handle(GetAllBookQuery query) {
@@ -34,14 +37,12 @@ public class BookProjection {
     }
 
     @QueryHandler
-    public BookResponseModel handle(GetBookDetailQuery query) throws Exception {
-        BookResponseModel bookResponseModel = new BookResponseModel();
-
-        Book book = bookRepository.findById(query.getId()).orElseThrow(() -> new Exception("Not found Book with BookId: " + query.getId()));
-
-        BeanUtils.copyProperties(book, bookResponseModel);
-
-        return bookResponseModel;
-
+    public Optional<BookResponseModel> handle(GetBookDetailQuery query) {
+        return bookRepository.findById(query.getId())
+                .map(book -> {
+                    BookResponseModel response = new BookResponseModel();
+                    BeanUtils.copyProperties(book, response);
+                    return response;
+                });
     }
 }

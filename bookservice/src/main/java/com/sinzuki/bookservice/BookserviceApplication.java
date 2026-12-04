@@ -7,7 +7,7 @@ import org.springframework.context.annotation.ComponentScan;
 
 @SpringBootApplication
 @EnableDiscoveryClient
-@ComponentScan({"com.sinzuki.bookservice", "com.sinzuki.commonservice "})
+@ComponentScan({"com.sinzuki.bookservice", "com.sinzuki.commonservice"})
 public class BookserviceApplication {
 
 	public static void main(String[] args) {

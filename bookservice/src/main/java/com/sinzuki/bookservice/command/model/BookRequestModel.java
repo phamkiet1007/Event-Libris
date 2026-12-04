@@ -1,6 +1,5 @@
 package com.sinzuki.bookservice.command.model;
 
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
@@ -20,7 +19,7 @@ public class BookRequestModel {
     private String name;
 
     @NotBlank(message = "Author is required")
-
+    @Size(max = 100, message = "Author must not exceed 100 characters")
     private String author;
 
     private Boolean isReady;

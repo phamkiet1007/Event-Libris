@@ -6,7 +6,6 @@ import com.sinzuki.bookservice.command.command.UpdateBookCommand;
 import com.sinzuki.bookservice.command.model.BookRequestModel;
 import jakarta.validation.Valid;
 import org.axonframework.commandhandling.gateway.CommandGateway;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -15,8 +14,11 @@ import java.util.UUID;
 @RequestMapping("/api/v1/books")
 public class BookCommandController {
 
-    @Autowired
-    private CommandGateway commandGateway;
+    private final CommandGateway commandGateway;
+
+    public BookCommandController(CommandGateway commandGateway) {
+        this.commandGateway = commandGateway;
+    }
 
     @PostMapping
     public String addBook(@Valid @RequestBody BookRequestModel model) {
@@ -31,7 +33,7 @@ public class BookCommandController {
     }
 
     @PutMapping("/{bookId}")
-    public String updateBook(@PathVariable String bookId, @RequestBody BookRequestModel model) {
+    public String updateBook(@PathVariable String bookId, @Valid @RequestBody BookRequestModel model) {
         UpdateBookCommand command = new UpdateBookCommand(
                 bookId,
                 model.getName(),
