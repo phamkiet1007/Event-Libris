@@ -34,6 +34,22 @@ public class BookEventsHandler {
     }
 
     @EventHandler
+    public void on(BookReservedEvent event) {
+        Book book = bookRepository.findById(event.getId())
+                .orElseThrow(() -> new EntityNotFoundException("Book not found: " + event.getId()));
+        book.setIsReady(false);
+        bookRepository.save(book);
+    }
+
+    @EventHandler
+    public void on(BookReleasedEvent event) {
+        Book book = bookRepository.findById(event.getId())
+                .orElseThrow(() -> new EntityNotFoundException("Book not found: " + event.getId()));
+        book.setIsReady(true);
+        bookRepository.save(book);
+    }
+
+    @EventHandler
     public void on(BookDeletedEvent event){
         Book book = bookRepository.findById(event.getId())
                 .orElseThrow(() -> new EntityNotFoundException("Book not found: " + event.getId()));

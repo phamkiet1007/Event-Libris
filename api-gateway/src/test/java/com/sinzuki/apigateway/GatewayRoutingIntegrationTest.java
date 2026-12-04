@@ -85,6 +85,7 @@ class GatewayRoutingIntegrationTest {
 		String uri = "http://localhost:" + backend.getAddress().getPort();
 		registry.add("BOOK_SERVICE_URI", () -> uri);
 		registry.add("EMPLOYEE_SERVICE_URI", () -> uri);
+		registry.add("BORROWING_SERVICE_URI", () -> uri);
 	}
 
 	@Test
@@ -108,6 +109,17 @@ class GatewayRoutingIntegrationTest {
 	@Test
 	void routesEmployeeApi() {
 		String path = "/api/v1/employees/employee-1";
+
+		webTestClient.get()
+				.uri("http://localhost:" + gatewayPort + path)
+				.exchange()
+				.expectStatus().isOk();
+		assertEquals(path, receivedPath.get());
+	}
+
+	@Test
+	void routesBorrowingApi() {
+		String path = "/api/v1/borrowings/borrowing-1";
 
 		webTestClient.get()
 				.uri("http://localhost:" + gatewayPort + path)

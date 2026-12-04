@@ -211,15 +211,14 @@ outside source code.
 
 ### Phase 2 - API Gateway and service discovery
 
-**Status:** In progress
+**Status:** Complete
 
 - [x] Confirm the current Discovery service configuration and service
       registration behavior.
 - [x] Add an API Gateway service if it is still missing after Phase 0.
 - [x] Route only to services and endpoints that actually exist.
-- [ ] Complete live Redis-backed verification of the request rate limiter;
-      the Redis token-bucket policy is configured and HTTP 429 behavior is
-      covered with a mocked limiter, but Redis could not be started locally.
+- [x] Verify the Redis-backed request rate limiter against the running Redis
+      container; a live Gateway request burst produced HTTP 429 responses.
 - [x] Verify gateway-to-service routing and service discovery with tests or a
       repeatable local smoke-test procedure.
 
@@ -240,25 +239,30 @@ to the available APIs using documented configuration.
 - Adopted the reference Gateway's Redis token-bucket policy: 10 requests per
   second, burst capacity 20, one requested token per request, keyed by remote
   client IP. Added Redis reactive client configuration and a Gateway test for
-  HTTP 429 behavior. A live Redis-backed rate-limit check remains pending
-  because no Redis server or responsive Docker engine is available in this
-  environment; the automated Gateway tests mock the limiter decision.
+  HTTP 429 behavior. Live verification completed against the user's Docker
+  Redis container: Gateway connected to Redis, created token-bucket keys, and
+  returned HTTP 429 after the configured test burst (1 request/second, burst
+  2). Downstream services were not running during this isolated limiter test,
+  so requests admitted by the limiter returned HTTP 503 at service discovery;
+  end-to-end Gateway routing had already been verified separately.
 
 ### Phase 3 - Borrowing workflow and Saga
 
-**Status:** Not started
+**Status:** In progress
 
-- [ ] Define the borrowing domain model and its API from the desired library
-      workflow.
-- [ ] Add the Borrowing service and required commands, events, aggregate, and
+- [x] Define the borrowing domain model and its API from the agreed library
+      workflow: Employees borrow available Books and may return them.
+- [x] Add the Borrowing service and required commands, events, aggregate, and
       persistence/event-store configuration.
-- [ ] Implement the distributed workflow as a Saga with explicit success,
+- [x] Implement the distributed workflow as a Saga with explicit success,
       rejection, and compensation paths.
-- [ ] Define how the workflow validates book availability and employee
+- [x] Define how the workflow validates book availability and employee
       eligibility, based on the capabilities completed in Phase 1.
-- [ ] Test successful borrowing, rejected borrowing, downstream failure,
-      compensation/rollback, and duplicate/replayed messages.
-- [ ] Document eventual-consistency expectations and observable outcomes for
+- [x] Test successful borrowing, rejected borrowing, downstream failure,
+      compensation/rollback, and duplicate/replayed command handling.
+- [ ] Verify the distributed borrow/reject/return flows against a live Axon
+      Server with Book and Employee services running.
+- [x] Document eventual-consistency expectations and observable outcomes for
       clients.
 
 **Exit criteria:** the borrowing workflow is repeatable and its success and
@@ -346,8 +350,8 @@ match the implementation.
 | Book management with CQRS/Event Sourcing | `bookservice` | `bookservice` | 1 |
 | Employee management with CQRS/Event Sourcing | `employeeservice` | Local `employeeservice`; reconcile remote branch first | 0-1 |
 | Service registration/discovery | `discoverserver` | `discoveryserver` | 2 |
-| API routing and request controls | `apigateway` | `api-gateway` (routing and Redis rate limiting implemented; live Redis verification pending) | 2 |
-| Borrowing workflow and Saga | `borrowingservice` | New service | 3 |
+| API routing and request controls | `apigateway` | `api-gateway` (routing and Redis rate limiting implemented and verified) | 2 |
+| Borrowing workflow and Saga | `borrowingservice` | New service (implemented; live Axon verification pending) | 3 |
 | User authentication/authorization | `userservice` | New service or agreed auth integration | 4 |
 | Event-based notifications | `notificationservice` | New service | 5 |
 | Event store, broker, cache, database, containers | Root Compose/configuration | Root infrastructure configuration | 6 |
@@ -373,8 +377,8 @@ match the implementation.
 |---|---|---|
 | 0 - Baseline and reconciliation | Complete | Local main matches origin/main; local-only Employee work preserved. Baseline Common compilation issue was resolved in Phase 1; Discovery baseline test passed. |
 | 1 - Foundations and existing services | Complete | Aligned Spring Boot 3.5.16, Spring Cloud 2025.0.3, and Axon 4.13.2; removed unused Guava/AOP dependencies; documented and externalized environment-specific settings. Common (3), Book (13), Employee (13), Discovery (1) tests pass. Book/Employee HTTP API tests and upgraded-version Axon CRUD checks pass. |
-| 2 - Gateway and discovery | In progress | Gateway routes and Eureka registration verified for Book and Employee, in automated tests and live Axon/Eureka smoke test. Redis token-bucket limits (10/s, burst 20, per client IP) are configured and 429 behavior is tested with a mocked limiter; live Redis-backed verification remains pending. |
-| 3 - Borrowing workflow and Saga | Not started | |
+| 2 - Gateway and discovery | Complete | Gateway routes and Eureka registration verified for Book and Employee, in automated tests and live Axon/Eureka smoke test. Redis token-bucket rate limiting verified against the live Redis container; HTTP 429 observed after the test burst. |
+| 3 - Borrowing workflow and Saga | In progress | Added the Borrowing CQRS service, cross-service eligibility and book reservation contracts, and borrow/return Sagas. Employee eligibility requires `isDisciplined=true`; APIs return 202 and expose eventual status. Common 3, Book 19, Employee 14, Gateway 5, and Borrowing 22 tests pass. Live distributed verification is blocked because Axon Server is not currently listening on 8124. |
 | 4 - User identity and authorization | Not started | |
 | 5 - Notifications and messaging | Not started | |
 | 6 - Local infrastructure | Not started | |
@@ -385,3 +389,6 @@ match the implementation.
 | Decision | Rationale | Date |
 |---|---|---|
 | Use the reference project for architecture and behavior, not verbatim source copying, unless permission or an applicable license is established. | The reference repository currently has no root `LICENSE` file. | |
+| Only an existing Employee with `isDisciplined=true` may borrow a Book. | The user approved using the existing discipline field as the eligibility rule. | 2026-12-05 |
+| Borrowing endpoints acknowledge with HTTP 202 and expose progress through the borrowing query API. | The Saga spans services and completes asynchronously; clients need an observable pending state. | 2026-12-05 |
+| Share the Axon eligibility query and Book reservation commands through Common. | Axon Server distributes messages by their shared message types across independently running services. | 2026-12-05 |
