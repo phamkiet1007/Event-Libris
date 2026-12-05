@@ -28,13 +28,14 @@ The current repository already contains:
   Docker Compose, and a root README.
 - Lombok and Bean Validation in relevant services.
 
-The following are not currently implemented: Kafka/Spring Kafka/Zookeeper,
+The following are not currently implemented:
 OpenFeign, email delivery with FreeMarker and Spring Mail,
 and Kubernetes manifests.
 
 **Baseline status:** repository inventory and dependency/configuration checks
 completed on 2026-12-05. User Service implementation and targeted verification
-are recorded in Phase 2 below. SpringDoc implementation and verification are recorded in Phase 1.
+are recorded in Phase 2 below. SpringDoc and Kafka verification are recorded in
+Phases 1 and 4.
 
 ## 3. Design principles
 
@@ -64,7 +65,7 @@ are recorded in Phase 2 below. SpringDoc implementation and verification are rec
       Keycloak.
 - [x] Decide which domain events need to be published to Kafka and who will
       consume them. Keep Axon as the source for internal Saga messaging.
-      (Borrowing lifecycle events `BookBorrowedEvent` and `BookReturnedEvent` are bridged to Kafka topics `book-borrowed-topic` and `book-returned-topic` for downstream notification consumers).
+      (Axon `BorrowingApprovedEvent` and `BorrowingReturnedEvent` map to Kafka integration types `BookBorrowedEvent` and `BookReturnedEvent` on `book-borrowed-topic` and `book-returned-topic`).
 - [x] Choose the email delivery provider/configuration and define behavior
       when delivery fails.
       (Spring Mail + FreeMarker templates in an isolated notification worker service; delivery failures log/retry to dead-letter storage without affecting borrowing/Saga status).
@@ -177,26 +178,39 @@ is confirmed, record the decision and leave OpenFeign out.
 
 ### Phase 4 - Kafka event integration
 
-**Status:** Pending
+**Status:** Completed
 
-- [ ] Select the event contract and topic names for downstream integrations;
-      publish only events needed outside the existing Axon workflow.
-- [ ] Add pinned Kafka and Zookeeper images to local Compose, with health
-      checks, persistent data where appropriate, and configurable ports.
-- [ ] Add Spring Kafka configuration and a publisher/adapter that consumes
-      selected Axon events and publishes versioned integration-event payloads.
-- [ ] Keep Kafka publication out of Saga command handling. Define delivery as
-      at-least-once unless a stronger mechanism is designed and verified.
-- [ ] Make downstream consumers idempotent using stable event identifiers;
-      configure retry and dead-letter behavior and ensure failures are visible.
-- [ ] Test serialization, successful publication/consumption, duplicate
-      delivery, retry/failure handling, and compatibility of event schemas.
-- [ ] Document the distinction between Axon internal messages and Kafka
-      integration events.
+- [x] Define the v1 integration event contract and the two downstream topics.
+- [x] Add pinned Kafka and ZooKeeper images to local Compose with health
+      checks, persistent volumes, topic provisioning, and a configurable host port.
+- [x] Add Spring Kafka and a dedicated Axon tracking processor that publishes
+      the selected events with a stable event ID.
+- [x] Keep Kafka publication outside the Sagas and define at-least-once delivery.
+- [x] Verify real Kafka publication and consumption, v1 serialization,
+      replay identity, and recovery from publishing failure.
+- [x] Document the Axon and Kafka boundaries, delivery guarantees, and local inspection.
 
-**Exit criteria:** selected lifecycle events reach Kafka consumers reliably
-enough for the documented delivery guarantee, without changing borrow/return
-Saga outcomes.
+**Implementation:** The `borrowing-kafka` tracking processor translates the existing
+Axon `BorrowingApprovedEvent` and `BorrowingReturnedEvent` into versioned Kafka
+integration events. It retries failed publishes through Axon tracking without
+changing the Saga or inbox. Kafka acknowledgements precede Axon token commits,
+so downstream consumers must deduplicate on the stable `eventId`.
+
+Durable consumer deduplication, retry, and dead-letter handling are carried
+forward to Phase 5, where the email worker will own those behaviors.
+
+**Verification (2026-12-05):**
+
+- All 43 Borrowing Service Maven tests passed on Java 21. The new embedded
+  Kafka test verifies that the processor retries a missing topic while the
+  read model and inbox keep updating. It also verifies both v1 messages and
+  stable identity on duplicate delivery.
+- Docker Compose configuration and startup passed. A clean Kafka broker
+  provisioned both topics. With Kafka stopped, live authenticated Gateway
+  calls completed borrowing and return. After restarting Kafka, both
+  lifecycle events were consumed from their respective topics with the
+  expected keys and payloads. The isolated test stacks were stopped.
+
 
 ### Phase 5 - Email notification service
 
@@ -273,7 +287,7 @@ verification results and limitations are accurately recorded.
 | 1 - SpringDoc API documentation | Completed | Opt-in Swagger UI and four service specifications verified directly and through the Gateway. |
 | 2 - User profile service and PostgreSQL | Completed | User profile service, PostgreSQL, Flyway, Docker Compose, and full regression test suite verified. |
 | 3 - Selective OpenFeign integration | Skipped | Phase 0 confirmed OpenFeign is unnecessary; Axon Query Bus + JWT claims are used. |
-| 4 - Kafka event integration | Pending | Phase 0 |
+| 4 - Kafka event integration | Completed | Phase 0. Publisher, topics, replay identity, and outage recovery verified. |
 | 5 - Email notification service | Pending | Phases 0, 4; Phase 2 |
 | 6 - Kubernetes deployment | Pending | Approved application phases |
 | 7 - Final regression and documentation | Pending | Implemented phases |
@@ -285,7 +299,7 @@ verification results and limitations are accurately recorded.
 | Authentication and roles | Keycloak remains the identity provider and authority for credentials and realm roles. | Existing design |
 | User Service | Store application email, display name, and signed Employee association keyed by Keycloak `sub`; PostgreSQL persists profiles; Keycloak owns credentials and roles. | Completed |
 | Internal domain messaging | Keep Axon Server for commands, events, queries, and the borrowing/return Saga. | Existing design |
-| Kafka | Bridge Axon domain events (`BookBorrowedEvent`, `BookReturnedEvent`) to Kafka integration events; do not replace Axon Saga messaging. | Phase 0 confirmed |
+| Kafka | Bridge Axon `BorrowingApprovedEvent` and `BorrowingReturnedEvent` to versioned Kafka integration events with at-least-once delivery. | Completed |
 | Notifications | Preserve owner-scoped in-app inbox; email worker consumes Kafka events idempotently. | Phase 0 confirmed |
 | OpenFeign | Evaluated and skipped. Internal Axon messaging and JWT claim propagation meet all current service communication needs. | Skipped |
 | Guava | Do not add solely for parity; add only for a demonstrated use case. | Deferred |

@@ -366,3 +366,48 @@ Keycloak access token in **Authorize**. The API enforces its existing roles
 and ownership checks. Borrow and return requests respond with HTTP 202.
 Use `GET /api/v1/borrowings/{borrowingId}` to track the result once the
 borrowing appears in the read model.
+
+## Kafka borrowing events
+
+The local Compose stack starts Kafka and ZooKeeper and provisions
+`book-borrowed-topic` and `book-returned-topic`. Compose enables the
+Borrowing Service bridge by default. Set `BORROWING_KAFKA_ENABLED=false`
+to pause it. When running Borrowing Service outside Compose, set
+`BORROWING_KAFKA_ENABLED=true` and `KAFKA_BOOTSTRAP_SERVERS` to enable it
+against a broker with both topics provisioned. Host clients use
+`localhost:9092` by default (override with `KAFKA_HOST_PORT`), and
+Compose clients use `kafka:29092`.
+
+| Axon source event | Kafka topic | JSON `eventType` |
+| --- | --- | --- |
+| `BorrowingApprovedEvent` | `book-borrowed-topic` | `BookBorrowedEvent` |
+| `BorrowingReturnedEvent` | `book-returned-topic` | `BookReturnedEvent` |
+
+Messages use the borrowing ID as the Kafka key. The v1 JSON envelope
+contains `schemaVersion` (integer `1`), `eventId` (the stable Axon event ID),
+`eventType`, `occurredAt` (UTC ISO 8601 timestamp), `borrowingId`,
+`employeeId`, and `bookId`. There are no Java type headers. Consumers
+should ignore additive fields in v1, handle unknown schema versions
+explicitly, and deduplicate using `eventId`. Kafka offsets are scoped to
+individual topics and cannot establish order between borrow and return
+records.
+
+Axon runs the borrowing and return Sagas and feeds the in-app inbox.
+The `borrowing-kafka` tracking processor reads the committed Axon events
+and advances its token only after Kafka acknowledges the publish. A
+broker failure holds back this processor while the Saga, read model, and
+inbox can continue. Check Borrowing Service logs for processor errors and
+the Kafka broker and topic health before troubleshooting lag. Publishing is
+at-least-once. A crash after acknowledgement and before the token commit
+can produce another record with the same `eventId`. A new or reset
+tracking token can also publish historical events.
+
+For local inspection, run:
+
+```powershell
+docker compose exec kafka kafka-console-consumer --bootstrap-server kafka:29092 --topic book-borrowed-topic --from-beginning --property print.key=true
+```
+
+The local broker uses plaintext listeners and single-replica topics. The
+email worker will own downstream retry, dead-letter handling, and durable
+deduplication when it is added in Phase 5.
