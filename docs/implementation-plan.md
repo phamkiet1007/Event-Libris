@@ -372,5 +372,5 @@ verification results and limitations are accurately recorded.
 - Update phase status and progress notes with actual commands/results,
   material decisions, and blockers. Keep unresolved decisions and unverified
   work unchecked.
-- Preserve existing local work and follow phase delivery instructions in
-  `AGENTS.md`.
+- Preserve existing local work and follow the phase delivery instructions in
+  [AGENTS.md](../AGENTS.md).

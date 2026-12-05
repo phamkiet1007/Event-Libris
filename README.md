@@ -31,6 +31,7 @@ Event-Libris/
 ├── commonservice/        Shared Axon messages and API error handling
 ├── keycloak/             Realm import and user-profile configuration
 ├── k8s/                  Local Kubernetes manifests and image import script
+├── docs/                 Development guide and implementation plan
 ├── kustomization.yaml    Kubernetes deployment entry point
 ├── docker-compose.yml    Local Docker Compose stack
 └── Run-Event-Libris.cmd  Windows launcher
@@ -70,4 +71,4 @@ in `.env` and rerun the launcher. [Create accounts and test the APIs](docs/local
 - [API routes and request examples](docs/local-development.md#api-overview)
 - [Build and test all modules](docs/local-development.md#build-and-tests)
 - [System diagram](docs/local-development.md#system-diagram) and [development guide](docs/local-development.md)
-- [Implementation plan and verification history](IMPLEMENTATION_PLAN.md)
+- [Implementation plan and verification history](docs/implementation-plan.md)

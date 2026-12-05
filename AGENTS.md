@@ -36,7 +36,7 @@
 
 ## Phase delivery
 
-- Read `IMPLEMENTATION_PLAN.md` before continuing an implementation phase
+- Read `docs/implementation-plan.md` before continuing an implementation phase
   and record verified outcomes there.
 - After a phase is implemented and verified, commit and push it to a new
   descriptive branch. Reuse the existing branch when the phase continues

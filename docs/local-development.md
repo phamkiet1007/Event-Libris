@@ -465,7 +465,7 @@ aggregates, Sagas, and projections separately. Gateway routing tests use a
 local stub backend. Borrowing and email integration tests use embedded Kafka
 to cover publishing recovery, replay, SMTP retries, and dead-letter outcomes.
 Run live borrowing, return, and notification checks with the Compose email
-profile or the Kubernetes deployment. [Verification history](../IMPLEMENTATION_PLAN.md)
+profile or the Kubernetes deployment. [Verification history](implementation-plan.md)
 
 ## Local API documentation
 

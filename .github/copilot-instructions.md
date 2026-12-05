@@ -2,7 +2,7 @@
 
 ## Plan-first workflow
 
-- Before making code changes, read the root `IMPLEMENTATION_PLAN.md` in full.
+- Before making code changes, read `docs/implementation-plan.md` in full.
 - Use its progress table and phase checklists to identify the current state,
   prerequisites, and next incomplete work. Continue from that state rather than
   restarting completed work or independently changing the agreed scope.
@@ -15,7 +15,7 @@
 ## Updating the plan
 
 - After completing implementation or verification work, update
-  `IMPLEMENTATION_PLAN.md` in the same change set:
+  `docs/implementation-plan.md` in the same change set:
   - Mark checklist items complete only when their stated outcomes are verified.
   - Update the phase status and progress table to reflect the actual state.
   - Record concise verification results, blockers, and material decisions in
@@ -74,7 +74,7 @@ Follow the local Docker and phase delivery rules in the root [AGENTS.md](../AGEN
   - Compatibility, migration, configuration, or `None`
 
   ## Checklist
-  - [ ] Related `IMPLEMENTATION_PLAN.md` progress updated
+  - [ ] Related `docs/implementation-plan.md` progress updated
   - [ ] No secrets or unrelated generated files included
   ```
 
