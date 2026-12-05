@@ -229,6 +229,107 @@ current containers and network while preserving named volumes, run
 `docker compose --env-file .env --profile email down`. Keep `.env` local.
 It is ignored by Git and contains the credentials for the existing stack.
 
+## Run locally on Kubernetes
+
+The Kubernetes deployment targets a single-node k3s cluster managed by k3d
+on Docker Desktop. It runs the Spring services, Axon Server, ZooKeeper,
+Kafka, Keycloak, PostgreSQL, Redis, and Mailpit in the `event-libris`
+namespace. The containers and persistent volumes belong to the Kubernetes
+cluster and start with fresh data. The Compose workflow above remains the
+default for day-to-day development.
+
+### Deploy
+
+Use Docker in Linux-container mode with at least 8 GB of available memory,
+k3d v5.8.3, and kubectl 1.35 or 1.36. From the repository root in PowerShell,
+create a local cluster and use a dedicated kubeconfig in each terminal:
+
+```powershell
+k3d cluster create event-libris --api-port 127.0.0.1:16443 --kubeconfig-update-default=false --kubeconfig-switch-context=false --image rancher/k3s:v1.35.2-k3s1 --k3s-arg '--disable=traefik,servicelb@server:0' --wait
+$env:KUBECONFIG = (k3d kubeconfig write event-libris)
+kubectl get nodes
+```
+
+If the cluster already exists, reuse it and run the kubeconfig and node
+checks above.
+
+Build the application images with the existing Compose configuration, then
+import them into the cluster. This step needs the local Compose `.env` for
+configuration parsing. See the Compose setup above if it has yet to be created.
+
+```powershell
+docker compose --env-file .env --profile email build
+.\k8s\Import-ApplicationImages.ps1
+```
+
+The import script uses Docker API 1.48 or later to export a platform-specific
+archive and loads it into the k3d node's containerd image store.
+
+For the initial deployment, copy `k8s/secrets.env.example` to the Git-ignored
+`.env.k8s` and replace the placeholders with local credentials. Create the
+secret before deploying. Reuse the existing Secret when updating a cluster.
+
+```powershell
+kubectl apply -f k8s/namespace.yaml
+kubectl -n event-libris create secret generic event-libris-secrets --from-env-file=.env.k8s
+kubectl apply --dry-run=server -k .
+kubectl apply -k .
+kubectl -n event-libris wait --for=condition=Available deployment --all --timeout=10m
+kubectl -n event-libris wait --for=condition=Complete job/keycloak-profile job/kafka-topics --timeout=10m
+```
+
+The Keycloak job configures the realm's `employeeId` field and the Kafka job
+creates the borrowing, return, and dead-letter topics. Wait for both jobs
+before creating users or exercising the borrowing flow. Spring Actuator
+probes gate service endpoints, Flyway retries database connections, and
+the cluster restarts failed processes during initial startup. Allow Eureka
+and the Gateway to refresh their caches if the first authenticated API
+request returns HTTP 503 while the stack is starting.
+
+### Access and inspect
+
+Run each port-forward in a separate terminal using the same kubeconfig. The
+Gateway uses port 8080, matching the imported client's redirect URL. Free the
+port first if the Compose Gateway is running. Keycloak issues tokens for
+`http://localhost:18081/realms/event-libris`; keep that host and port when
+requesting a token. The services retrieve signing keys over Kubernetes DNS.
+
+```powershell
+kubectl -n event-libris port-forward service/api-gateway 8080:8080
+kubectl -n event-libris port-forward service/keycloak 18081:8080
+kubectl -n event-libris port-forward service/mailpit 18025:8025
+```
+
+Use the same account setup and API calls as the Compose workflow, with the
+Keycloak console on port 18081. Mailpit captures opted-in mail locally on
+port 18025. Kubernetes Services use ClusterIP and port-forward binds to the
+local machine.
+
+```powershell
+kubectl -n event-libris get pods,services,pvc,jobs
+kubectl -n event-libris logs deployment/borrowingservice
+kubectl -n event-libris logs job/keycloak-profile
+```
+
+### Update or stop
+
+Apply manifest or settings changes with `kubectl apply -k .`. After changing
+an application image, rebuild and import it as above, then run
+`kubectl -n event-libris rollout restart deployment/<service>` and
+`kubectl -n event-libris rollout status deployment/<service>`. For changes
+to a bootstrap job or its ConfigMap, delete the affected completed job with
+`kubectl -n event-libris delete job <job>` before reapplying. Realm import
+initializes a fresh Keycloak database; update an existing realm through
+Keycloak administration.
+
+Stop and restart the cluster with `k3d cluster stop event-libris` and
+`k3d cluster start event-libris` to retain its volumes. When intentionally
+discarding the local cluster and its data, run
+`k3d cluster delete event-libris`. This single-node setup uses local-path
+storage, development Keycloak and Axon settings, and plaintext internal
+connections. Production needs managed credentials, TLS, durable storage,
+and a deployment and backup plan for each stateful service.
+
 ## API overview
 
 All paths below are served through the Gateway at `http://localhost:8080`.

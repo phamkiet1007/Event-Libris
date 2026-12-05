@@ -28,12 +28,14 @@ The current repository already contains:
   Docker Compose, and a root README.
 - Lombok and Bean Validation in relevant services.
 
-OpenFeign was skipped. Kubernetes deployment manifests remain pending.
+OpenFeign was skipped. Kubernetes deployment manifests support a local k3s
+cluster managed by k3d.
 
 **Baseline status:** repository inventory and dependency/configuration checks
 completed on 2026-12-05. User Service implementation and targeted verification
 are recorded in Phase 2 below. SpringDoc and Kafka verification are recorded in
-Phases 1 and 4. Email delivery implementation and verification are recorded in Phase 5.
+Phases 1 and 4. Email delivery implementation and verification are recorded in
+Phase 5. The local Kubernetes deployment is verified in Phase 6.
 
 ## 3. Design principles
 
@@ -244,27 +246,45 @@ forward to Phase 5, where the email worker will own those behaviors.
 
 ### Phase 6 - Kubernetes deployment
 
-**Status:** Pending; depends on Phases 1-5 that are approved for deployment
+**Status:** Completed
 
-- [ ] Select the target cluster and decide whether Axon Server, Kafka,
+- [x] Select the target cluster and decide whether Axon Server, Kafka,
       Zookeeper, PostgreSQL, Redis, and Keycloak are in-cluster or managed
       externally.
-- [ ] Add Kubernetes manifests or a maintainable chart for application
+- [x] Add Kubernetes manifests or a maintainable chart for application
       services, service discovery, configuration, and required networking.
-- [ ] Use ConfigMaps for non-secret settings and Secrets/external secret
+- [x] Use ConfigMaps for non-secret settings and Secrets/external secret
       management for credentials. Commit placeholders only.
-- [ ] Configure readiness/liveness probes, resource requests/limits,
+- [x] Configure readiness/liveness probes, resource requests/limits,
       persistent storage where required, and safe service exposure.
-- [ ] Verify startup ordering through readiness and retry behavior rather
+- [x] Verify startup ordering through readiness and retry behavior rather
       than assuming Compose-style dependency ordering.
-- [ ] Deploy to the selected local/test cluster and verify health, service
+- [x] Deploy to the selected local/test cluster and verify health, service
       discovery, JWT validation, key API paths, and an end-to-end borrowing
       flow.
-- [ ] Document deploy, update, inspect, and teardown commands and clearly
+- [x] Document deploy, update, inspect, and teardown commands and clearly
       distinguish development manifests from production recommendations.
 
 **Exit criteria:** the selected cluster can run the approved application
 scope with healthy services, safe configuration, and verified core flows.
+
+**Verification (2026-12-06):**
+
+- Deployed with Kustomize to k3s v1.35.2+k3s1 on k3d v5.8.3. The server-side
+  manifest dry run passed. All 14 Deployments became available, all 11 PVCs
+  bound to local-path storage, and both bootstrap Jobs completed. Services
+  use ClusterIP. Verified the platform-specific application image import
+  on Docker Desktop.
+- Confirmed Eureka registration for the four API services and routing
+  through the Gateway. The Gateway rejected missing, invalid, and
+  wrong-audience tokens with 401 and rejected a USER on the admin Employee
+  route with 403. During startup the Gateway briefly returned 503 until its
+  discovery cache refreshed. The README records this behavior.
+- Created a Book and eligible Employee, linked a USER, enabled email on
+  the verified profile, and observed `PENDING` → `BORROWED` →
+  `RETURN_PENDING` → `RETURNED` through the Gateway. The inbox contained
+  approval and return events. Mailpit captured the expected two emails
+  per synthetic recipient, and PostgreSQL recorded them as sent.
 
 ### Phase 7 - Final regression and documentation
 
@@ -294,7 +314,7 @@ verification results and limitations are accurately recorded.
 | 3 - Selective OpenFeign integration | Skipped | Phase 0 confirmed OpenFeign is unnecessary; Axon Query Bus + JWT claims are used. |
 | 4 - Kafka event integration | Completed | Phase 0. Publisher, topics, replay identity, and outage recovery verified. |
 | 5 - Email notification service | Completed | Opt-in SMTP delivery, durable deduplication, and dead letters verified. |
-| 6 - Kubernetes deployment | Pending | Approved application phases |
+| 6 - Kubernetes deployment | Completed | Local k3s deployment, JWT routing, borrowing and return, and email delivery verified. |
 | 7 - Final regression and documentation | Pending | Implemented phases |
 
 ## 6. Decisions and constraints
@@ -308,7 +328,7 @@ verification results and limitations are accurately recorded.
 | Notifications | Preserve owner-scoped in-app inbox and deliver opted-in borrowing emails through a separate Kafka worker. | Completed |
 | OpenFeign | Evaluated and skipped. Internal Axon messaging and JWT claim propagation meet all current service communication needs. | Skipped |
 | Guava | Do not add solely for parity; add only for a demonstrated use case. | Deferred |
-| Kubernetes | Local development cluster target (Minikube / k3s) deploying app services and stateful infrastructure using K8s manifests. | Phase 0 confirmed |
+| Kubernetes | Single-node k3s through k3d with in-cluster dependencies and local-path persistent storage. | Completed |
 
 ## 7. Verification and plan maintenance
 

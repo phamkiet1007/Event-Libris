@@ -1,0 +1,458 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: discoveryserver
+spec:
+  selector:
+    app.kubernetes.io/name: discoveryserver
+  ports:
+    - name: http
+      port: 8761
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: discoveryserver
+  labels:
+    app.kubernetes.io/name: discoveryserver
+    app.kubernetes.io/part-of: event-libris
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: discoveryserver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: discoveryserver
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: app
+          image: event-libris-local-discoveryserver:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8761
+          envFrom:
+            - configMapRef:
+                name: event-libris-settings
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: "2"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+spec:
+  selector:
+    app.kubernetes.io/name: api-gateway
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  labels:
+    app.kubernetes.io/name: api-gateway
+    app.kubernetes.io/part-of: event-libris
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api-gateway
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: app
+          image: event-libris-local-api-gateway:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: event-libris-settings
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 640Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bookservice
+spec:
+  selector:
+    app.kubernetes.io/name: bookservice
+  ports:
+    - name: http
+      port: 9001
+      targetPort: http
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bookservice-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bookservice
+  labels:
+    app.kubernetes.io/name: bookservice
+    app.kubernetes.io/part-of: event-libris
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bookservice
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bookservice
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: app
+          image: event-libris-local-bookservice:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 9001
+          envFrom:
+            - configMapRef:
+                name: event-libris-settings
+          env:
+            - name: BOOK_DATASOURCE_URL
+              value: 'jdbc:h2:file:/data/bookDB;DB_CLOSE_ON_EXIT=FALSE'
+            - name: BOOK_H2_CONSOLE_ENABLED
+              value: 'false'
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 640Mi
+          volumeMounts:
+            - name: bookservice-data
+              mountPath: /data
+      volumes:
+        - name: bookservice-data
+          persistentVolumeClaim:
+            claimName: bookservice-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: employeeservice
+spec:
+  selector:
+    app.kubernetes.io/name: employeeservice
+  ports:
+    - name: http
+      port: 9002
+      targetPort: http
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: employeeservice-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: employeeservice
+  labels:
+    app.kubernetes.io/name: employeeservice
+    app.kubernetes.io/part-of: event-libris
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: employeeservice
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: employeeservice
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: app
+          image: event-libris-local-employeeservice:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 9002
+          envFrom:
+            - configMapRef:
+                name: event-libris-settings
+          env:
+            - name: EMPLOYEE_DATASOURCE_URL
+              value: 'jdbc:h2:file:/data/employeeDB;DB_CLOSE_ON_EXIT=FALSE'
+            - name: EMPLOYEE_H2_CONSOLE_ENABLED
+              value: 'false'
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 640Mi
+          volumeMounts:
+            - name: employeeservice-data
+              mountPath: /data
+      volumes:
+        - name: employeeservice-data
+          persistentVolumeClaim:
+            claimName: employeeservice-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: borrowingservice
+spec:
+  selector:
+    app.kubernetes.io/name: borrowingservice
+  ports:
+    - name: http
+      port: 9003
+      targetPort: http
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: borrowingservice-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: borrowingservice
+  labels:
+    app.kubernetes.io/name: borrowingservice
+    app.kubernetes.io/part-of: event-libris
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: borrowingservice
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: borrowingservice
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: app
+          image: event-libris-local-borrowingservice:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 9003
+          envFrom:
+            - configMapRef:
+                name: event-libris-settings
+          env:
+            - name: BORROWING_DATASOURCE_URL
+              value: 'jdbc:h2:file:/data/borrowingDB;DB_CLOSE_ON_EXIT=FALSE'
+            - name: BORROWING_H2_CONSOLE_ENABLED
+              value: 'false'
+          resources:
+            requests:
+              cpu: 100m
+              memory: 320Mi
+            limits:
+              cpu: "2"
+              memory: 768Mi
+          volumeMounts:
+            - name: borrowingservice-data
+              mountPath: /data
+      volumes:
+        - name: borrowingservice-data
+          persistentVolumeClaim:
+            claimName: borrowingservice-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: userservice
+spec:
+  selector:
+    app.kubernetes.io/name: userservice
+  ports:
+    - name: http
+      port: 9004
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: userservice
+  labels:
+    app.kubernetes.io/name: userservice
+    app.kubernetes.io/part-of: event-libris
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: userservice
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: userservice
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: app
+          image: event-libris-local-userservice:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 9004
+          envFrom:
+            - configMapRef:
+                name: event-libris-settings
+          env:
+            - name: USER_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: event-libris-secrets
+                  key: POSTGRES_PASSWORD
+            - name: NOTIFICATION_LOOKUP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: event-libris-secrets
+                  key: NOTIFICATION_LOOKUP_TOKEN
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 640Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notificationworker
+  labels:
+    app.kubernetes.io/name: notificationworker
+    app.kubernetes.io/part-of: event-libris
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: notificationworker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: notificationworker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: app
+          image: event-libris-local-notificationworker:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 9005
+          envFrom:
+            - configMapRef:
+                name: event-libris-settings
+          env:
+            - name: NOTIFICATION_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: event-libris-secrets
+                  key: POSTGRES_PASSWORD
+            - name: NOTIFICATION_LOOKUP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: event-libris-secrets
+                  key: NOTIFICATION_LOOKUP_TOKEN
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 640Mi
