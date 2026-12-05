@@ -31,6 +31,7 @@ public class SecurityConfiguration {
                         .hasAnyRole("USER", "ADMIN")
                         .pathMatchers("/api/v1/notifications", "/api/v1/notifications/**")
                         .hasAnyRole("USER", "ADMIN")
+                        .pathMatchers("/api/v1/users/me").hasAnyRole("USER", "ADMIN")
                         .anyExchange().denyAll()
                 )
                 .oauth2ResourceServer(resourceServer -> resourceServer

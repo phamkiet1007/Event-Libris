@@ -58,6 +58,17 @@ spring:
                     redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_REPLENISH_RATE:10}
                     redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST_CAPACITY:20}
                     redis-rate-limiter.requestedTokens: 1
+            - id: users
+              uri: ${USER_SERVICE_URI:lb://userservice}
+              predicates:
+                - Path=/api/v1/users/me
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@remoteAddressKeyResolver}"
+                    redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_REPLENISH_RATE:10}
+                    redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST_CAPACITY:20}
+                    redis-rate-limiter.requestedTokens: 1
   data:
     redis:
       host: ${REDIS_HOST:localhost}

@@ -66,6 +66,23 @@ services:
       keycloak:
         condition: service_healthy
 
+  userdb:
+    image: postgres:17.5-alpine
+    environment:
+      POSTGRES_DB: ${USER_DB_NAME:-event_libris_users}
+      POSTGRES_USER: ${USER_DB_USER:-event_libris}
+      POSTGRES_PASSWORD: ${USER_DB_PASSWORD:?Set USER_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${USER_DB_HOST_PORT:-5433}:5432"
+    volumes:
+      - user-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
   discoveryserver:
     build:
       context: .
@@ -187,6 +204,38 @@ services:
       retries: 12
       start_period: 45s
 
+  userservice:
+    build:
+      context: .
+      args:
+        SERVICE: userservice
+    ports:
+      - "${USER_HOST_PORT:-9004}:9004"
+    environment:
+      USER_SERVER_PORT: 9004
+      USER_DATASOURCE_URL: jdbc:postgresql://userdb:5432/${USER_DB_NAME:-event_libris_users}
+      USER_DATASOURCE_USERNAME: ${USER_DB_USER:-event_libris}
+      USER_DATASOURCE_PASSWORD: ${USER_DB_PASSWORD:?Set USER_DB_PASSWORD in .env}
+      EUREKA_SERVER_URL: http://discoveryserver:8761/eureka/
+      KEYCLOAK_ISSUER_URI: http://localhost:8081/realms/event-libris
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/event-libris/protocol/openid-connect/certs
+      KEYCLOAK_API_AUDIENCE: event-libris-api
+    depends_on:
+      userdb:
+        condition: service_healthy
+      discoveryserver:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      keycloak-profile:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:9004/actuator/health/readiness >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
   api-gateway:
     build:
       context: .
@@ -202,6 +251,7 @@ services:
       BOOK_SERVICE_URI: lb://bookservice
       EMPLOYEE_SERVICE_URI: lb://employeeservice
       BORROWING_SERVICE_URI: lb://borrowingservice
+      USER_SERVICE_URI: lb://userservice
       KEYCLOAK_ISSUER_URI: http://localhost:8081/realms/event-libris
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/event-libris/protocol/openid-connect/certs
       KEYCLOAK_API_AUDIENCE: event-libris-api
@@ -220,6 +270,8 @@ services:
         condition: service_healthy
       borrowingservice:
         condition: service_healthy
+      userservice:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/actuator/health/readiness >/dev/null"]
       interval: 10s
@@ -233,4 +285,5 @@ volumes:
   book-data:
   employee-data:
   borrowing-data:
+  user-postgres-data:
   keycloak-data:
