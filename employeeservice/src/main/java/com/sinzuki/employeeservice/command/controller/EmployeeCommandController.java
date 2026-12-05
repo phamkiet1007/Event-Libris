@@ -1,5 +1,10 @@
 package com.sinzuki.employeeservice.command.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+
 import com.sinzuki.employeeservice.command.command.CreateEmployeeCommand;
 import com.sinzuki.employeeservice.command.command.DeleteEmployeeCommand;
 import com.sinzuki.employeeservice.command.command.UpdateEmployeeCommand;
@@ -12,6 +17,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
+@ApiResponse(responseCode = "401", description = "Missing or invalid bearer token", content = @Content)
+@ApiResponse(responseCode = "403", description = "Insufficient role or required identity claim", content = @Content)
 @RestController
 @RequestMapping("/api/v1/employees")
 public class EmployeeCommandController {
@@ -19,6 +26,11 @@ public class EmployeeCommandController {
     private CommandGateway commandGateway;
 
     @PostMapping
+    @Operation(summary = "Create an employee", description = "ADMIN.")
+    @ApiResponse(responseCode = "200", description = "Success", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "Bean Validation failed. The JSON object maps field names to error messages.",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(type = "object", additionalPropertiesSchema = String.class)))
     public String addEmployee(@Valid @RequestBody CreateEmployeeModel model){
         CreateEmployeeCommand command = new CreateEmployeeCommand(
                 UUID.randomUUID().toString(),
@@ -32,6 +44,11 @@ public class EmployeeCommandController {
     }
 
     @PutMapping("/{employeeId}")
+    @Operation(summary = "Update an employee", description = "ADMIN.")
+    @ApiResponse(responseCode = "200", description = "Success", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "Bean Validation failed. The JSON object maps field names to error messages.",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(type = "object", additionalPropertiesSchema = String.class)))
     public String updateEmployee(@PathVariable String employeeId, @Valid @RequestBody UpdateEmployeeModel model){
         UpdateEmployeeCommand command = new UpdateEmployeeCommand(
                 employeeId,
@@ -45,6 +62,8 @@ public class EmployeeCommandController {
     }
 
     @DeleteMapping("/{employeeId}")
+    @Operation(summary = "Delete an employee", description = "ADMIN.")
+    @ApiResponse(responseCode = "200", description = "Success", useReturnTypeSchema = true)
     public String deleteEmployee(@PathVariable String employeeId){
         DeleteEmployeeCommand command = new DeleteEmployeeCommand(employeeId);
         return commandGateway.sendAndWait(command);

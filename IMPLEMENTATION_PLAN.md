@@ -11,7 +11,7 @@ the affected phase.
 The planned additions are Kafka-based downstream event delivery, email
 notifications, selective OpenFeign use, SpringDoc API documentation, and
 Kubernetes deployment manifests. The User Profile Service backed by
-PostgreSQL is approved and under implementation. Guava is deliberately not a goal by itself:
+PostgreSQL is implemented. Guava is deliberately not a goal by itself:
 add it only if a specific requirement needs a Guava capability not already
 provided by the JDK or existing dependencies.
 
@@ -29,12 +29,12 @@ The current repository already contains:
 - Lombok and Bean Validation in relevant services.
 
 The following are not currently implemented: Kafka/Spring Kafka/Zookeeper,
-OpenFeign, email delivery with FreeMarker and Spring Mail, SpringDoc OpenAPI,
+OpenFeign, email delivery with FreeMarker and Spring Mail,
 and Kubernetes manifests.
 
 **Baseline status:** repository inventory and dependency/configuration checks
 completed on 2026-12-05. User Service implementation and targeted verification
-are recorded in Phase 2 below; the other additions remain unimplemented.
+are recorded in Phase 2 below. SpringDoc implementation and verification are recorded in Phase 1.
 
 ## 3. Design principles
 
@@ -83,22 +83,39 @@ implementation begins.
 
 ### Phase 1 - SpringDoc API documentation
 
-**Status:** Pending
+**Status:** Completed
 
-- [ ] Add a compatible SpringDoc OpenAPI dependency to the API services that
+- [x] Add a compatible SpringDoc OpenAPI dependency to the API services that
       expose public endpoints.
-- [ ] Document request/response schemas, validation errors, authorization
+- [x] Document request/response schemas, validation errors, authorization
       requirements, and asynchronous borrowing statuses.
-- [ ] Configure the OpenAPI bearer-JWT security scheme without exposing
+- [x] Configure the OpenAPI bearer-JWT security scheme without exposing
       credentials or weakening runtime authorization.
-- [ ] Decide which API documentation endpoints are available in local
+- [x] Decide which API documentation endpoints are available in local
       development and disable or restrict them in deployment environments.
-- [ ] Verify the generated OpenAPI documents and Swagger UI for the Gateway
+- [x] Verify the generated OpenAPI documents and Swagger UI for the Gateway
       and direct service APIs that are intended to be documented.
-- [ ] Update the README with local documentation URLs and access requirements.
+- [x] Update the README with local documentation URLs and access requirements.
 
 **Exit criteria:** generated API specifications match the implemented routes,
 schemas, and security behavior.
+
+**Progress:** Added SpringDoc for the four HTTP APIs and a Gateway Swagger UI
+with same-origin specification routes. The documentation is disabled by default
+and opt-in for local development via `API_DOCS_ENABLED`. Runtime API role and
+ownership checks still apply. See the README for the URLs and token requirements.
+
+**Verification (2026-12-05):**
+
+- Maven tests passed in Java 21 for Common, Book, Employee, Borrowing, User,
+  and API Gateway.
+- Validated the Compose configuration and built and started an isolated test
+  stack. Verified Swagger UI HTML and JavaScript, all four OpenAPI JSON
+  documents directly and through the Gateway, bearer security, request and
+  validation schemas, and the asynchronous borrowing and return responses.
+- With documentation enabled, unauthenticated requests to business APIs still
+  returned HTTP 401. With documentation disabled, the Gateway and all four
+  services denied anonymous access to documentation. The test stack was stopped.
 
 ### Phase 2 - User profile service and PostgreSQL
 
@@ -142,7 +159,7 @@ Keycloak identity, and cannot be read or changed by another user.
 
 ### Phase 3 - Selective OpenFeign integration (decision-gated)
 
-**Status:** Pending decision
+**Status:** Skipped per Phase 0. The existing Axon Query Bus and JWT claims cover the confirmed use cases.
 
 - [ ] Confirm a synchronous REST call that cannot be handled more safely or
       simply by the existing Axon command/query flow.
@@ -253,7 +270,7 @@ verification results and limitations are accurately recorded.
 | Phase | Status | Dependencies |
 |---|---|---|
 | 0 - Confirm integration decisions | Completed | User-profile scope, Kafka downstream events, Spring Mail architecture, Feign decision (skipped), and K8s target confirmed. |
-| 1 - SpringDoc API documentation | Pending | None |
+| 1 - SpringDoc API documentation | Completed | Opt-in Swagger UI and four service specifications verified directly and through the Gateway. |
 | 2 - User profile service and PostgreSQL | Completed | User profile service, PostgreSQL, Flyway, Docker Compose, and full regression test suite verified. |
 | 3 - Selective OpenFeign integration | Skipped | Phase 0 confirmed OpenFeign is unnecessary; Axon Query Bus + JWT claims are used. |
 | 4 - Kafka event integration | Pending | Phase 0 |

@@ -1,5 +1,11 @@
 package com.sinzuki.employeeservice.query.controller;
 
+import com.sinzuki.commonservice.model.ErrorMessage;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+
 import com.sinzuki.employeeservice.query.model.EmployeeResponseModel;
 import com.sinzuki.employeeservice.query.queries.GetAllEmployeesQuery;
 import com.sinzuki.employeeservice.query.queries.GetEmployeeDetailQuery;
@@ -15,6 +21,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.Optional;
 
+@ApiResponse(responseCode = "401", description = "Missing or invalid bearer token", content = @Content)
+@ApiResponse(responseCode = "403", description = "Insufficient role or required identity claim", content = @Content)
 @RestController
 @RequestMapping("/api/v1/employees")
 public class EmployeeQueryController {
@@ -26,6 +34,8 @@ public class EmployeeQueryController {
     }
 
     @GetMapping
+    @Operation(summary = "List employees", description = "ADMIN.")
+    @ApiResponse(responseCode = "200", description = "Success", useReturnTypeSchema = true)
     public List<EmployeeResponseModel> getAllEmployees() {
         return queryGateway.query(
                 new GetAllEmployeesQuery(),
@@ -34,6 +44,10 @@ public class EmployeeQueryController {
     }
 
     @GetMapping("/{employeeId}")
+    @Operation(summary = "Get an employee", description = "ADMIN.")
+    @ApiResponse(responseCode = "200", description = "Success", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "404", description = "Employee not found",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorMessage.class)))
     public EmployeeResponseModel getEmployeeDetail(@PathVariable String employeeId) {
         Optional<EmployeeResponseModel> result = queryGateway.query(
                 new GetEmployeeDetailQuery(employeeId),

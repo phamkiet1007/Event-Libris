@@ -1,5 +1,6 @@
 package com.sinzuki.apigateway.security;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -18,10 +19,17 @@ import java.util.Map;
 @Configuration
 public class SecurityConfiguration {
     @Bean
-    SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http) {
+    SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http,
+            @Value("${API_DOCS_ENABLED:false}") boolean apiDocsEnabled) {
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
-                .authorizeExchange(authorize -> authorize
+                .authorizeExchange(authorize -> {
+                    if (apiDocsEnabled) {
+                        authorize.pathMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**",
+                                "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/swagger-config",
+                                "/openapi/books", "/openapi/employees", "/openapi/borrowings", "/openapi/users").permitAll();
+                    }
+                    authorize
                         .pathMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/v1/books", "/api/v1/books/**")
                         .hasAnyRole("USER", "ADMIN")
@@ -32,8 +40,8 @@ public class SecurityConfiguration {
                         .pathMatchers("/api/v1/notifications", "/api/v1/notifications/**")
                         .hasAnyRole("USER", "ADMIN")
                         .pathMatchers("/api/v1/users/me").hasAnyRole("USER", "ADMIN")
-                        .anyExchange().denyAll()
-                )
+                        .anyExchange().denyAll();
+                })
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(
                                 new ReactiveJwtAuthenticationConverterAdapter(jwtAuthenticationConverter())
