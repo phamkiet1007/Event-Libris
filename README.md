@@ -23,11 +23,20 @@ events to the email worker.
 flowchart TB
     Client["API client"] <-->|Sign in| Keycloak["Keycloak"]
     Client -->|Bearer JWT| Gateway["API Gateway<br/>Eureka / Redis"]
-    Gateway --> Library["Library APIs<br/>Books, Employees,<br/>Borrowings"]
+    Gateway --> Library
     Gateway --> Profile["User Profile API<br/>PostgreSQL"]
 
-    Library <-->|Commands and events| Axon["Axon Server"]
-    Library -->|Approval and return| Kafka["Apache Kafka"]
+    subgraph Library["Library APIs"]
+        direction LR
+        Books["Book service"]
+        Employees["Employee service"]
+        Borrowings["Borrowing service"]
+    end
+
+    Books <--> Axon["Axon Server"]
+    Employees <-->|Commands and events| Axon
+    Borrowings <--> Axon
+    Borrowings -->|Approval and return| Kafka["Apache Kafka"]
     Kafka --> Worker["Email worker<br/>Opt-in only"]
     Worker -->|SMTP| Mail["Mailpit / SMTP relay"]
 
@@ -39,9 +48,10 @@ flowchart TB
 
     class Keycloak,Client identity
     class Gateway entry
-    class Library,Profile api
+    class Books,Employees,Borrowings,Profile api
     class Axon axon
     class Kafka,Worker,Mail email
+    style Library fill:#F0FDFA,stroke:#5EEAD4,color:#134E4A
 ```
 
 ## Project structure
