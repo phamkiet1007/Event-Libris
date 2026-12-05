@@ -248,7 +248,7 @@ to the available APIs using documented configuration.
 
 ### Phase 3 - Borrowing workflow and Saga
 
-**Status:** In progress
+**Status:** Complete
 
 - [x] Define the borrowing domain model and its API from the agreed library
       workflow: Employees borrow available Books and may return them.
@@ -260,13 +260,26 @@ to the available APIs using documented configuration.
       eligibility, based on the capabilities completed in Phase 1.
 - [x] Test successful borrowing, rejected borrowing, downstream failure,
       compensation/rollback, and duplicate/replayed command handling.
-- [ ] Verify the distributed borrow/reject/return flows against a live Axon
+- [x] Verify the distributed borrow/reject/return flows against a live Axon
       Server with Book and Employee services running.
 - [x] Document eventual-consistency expectations and observable outcomes for
       clients.
 
 **Exit criteria:** the borrowing workflow is repeatable and its success and
 failure paths are covered by automated tests.
+
+**Progress (2026-12-05):**
+
+- Fixed Axon XStream deserialization of shared integration messages by
+  registering the Common integration package while retaining each service's
+  own auto-configuration package. Retaining those service packages is
+  necessary for Spring Data JPA to discover each service's repositories.
+- After the fix, tests passed: Book 19, Employee 14, and Borrowing 22.
+- Verified against the running Axon Server, Eureka, Book, Employee, and
+  Borrowing services: an eligible Employee borrowed an available Book and the
+  Book became unavailable; a second attempt for that Book was rejected; an
+  ineligible Employee was rejected; and returning the borrowed Book reached
+  `RETURNED` and made the Book available again.
 
 ### Phase 4 - User identity and authorization
 
@@ -378,7 +391,7 @@ match the implementation.
 | 0 - Baseline and reconciliation | Complete | Local main matches origin/main; local-only Employee work preserved. Baseline Common compilation issue was resolved in Phase 1; Discovery baseline test passed. |
 | 1 - Foundations and existing services | Complete | Aligned Spring Boot 3.5.16, Spring Cloud 2025.0.3, and Axon 4.13.2; removed unused Guava/AOP dependencies; documented and externalized environment-specific settings. Common (3), Book (13), Employee (13), Discovery (1) tests pass. Book/Employee HTTP API tests and upgraded-version Axon CRUD checks pass. |
 | 2 - Gateway and discovery | Complete | Gateway routes and Eureka registration verified for Book and Employee, in automated tests and live Axon/Eureka smoke test. Redis token-bucket rate limiting verified against the live Redis container; HTTP 429 observed after the test burst. |
-| 3 - Borrowing workflow and Saga | In progress | Added the Borrowing CQRS service, cross-service eligibility and book reservation contracts, and borrow/return Sagas. Employee eligibility requires `isDisciplined=true`; APIs return 202 and expose eventual status. Common 3, Book 19, Employee 14, Gateway 5, and Borrowing 22 tests pass. Live distributed verification is blocked because Axon Server is not currently listening on 8124. |
+| 3 - Borrowing workflow and Saga | Complete | Added the Borrowing CQRS service, cross-service eligibility and book reservation contracts, and borrow/return Sagas. Employee eligibility requires `isDisciplined=true`; APIs return 202 and expose eventual status. Common 3, Book 19, Employee 14, Gateway 5, and Borrowing 22 tests pass. Live Axon verification passed for eligible borrow, unavailable-book rejection, ineligible-employee rejection, and return with Book readiness restored. |
 | 4 - User identity and authorization | Not started | |
 | 5 - Notifications and messaging | Not started | |
 | 6 - Local infrastructure | Not started | |

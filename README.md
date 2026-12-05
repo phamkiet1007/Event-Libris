@@ -56,6 +56,11 @@ borrowed book with
 `POST /api/v1/borrowings/{id}/return`; the book is released and the borrowing
 eventually becomes `RETURNED`.
 
+The distributed flow was smoke-tested with Axon Server, Book, Employee, and
+Borrowing running: an eligible employee borrowed an available book, attempts
+to borrow that same unavailable book and attempts by an ineligible employee
+were rejected, and returning the book restored its availability.
+
 PowerShell example:
 
 ```powershell
