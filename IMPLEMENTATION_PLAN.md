@@ -407,6 +407,10 @@ instructions and reach the core flows without undocumented manual edits.
   inspection; temporary Keycloak users and client were removed.
 - Stopped only the Event-Libris Compose project after verification; named
   volumes were retained, and the unrelated Redis container remained running.
+- A fresh Windows checkout exposed CRLF line endings in the Keycloak profile
+  initializer, causing Bash to reject `set -euo pipefail`. Added a root
+  `.gitattributes` rule to keep shell scripts LF-only; the initializer then
+  completed successfully in a fresh isolated Compose project.
 
 ### Phase 7 - Quality, documentation, and final verification
 
@@ -443,6 +447,19 @@ match the implementation.
   separate database server for the selected scope.
 - `git diff --check` passed. The pre-existing untracked `.idea/` directory was
   preserved; no build output, local `.env`, or real credentials were added.
+- After merging, fetched and fast-forwarded local `main` to `86658ea`
+  (`origin/main`). Re-ran `commonservice clean install` and `clean test` for
+  Book, Employee, Discovery, Gateway, and Borrowing: 92 tests passed with zero
+  failures or errors. `docker compose --env-file .env.example config --quiet`
+  also passed. Tests used IntelliJ's bundled JDK 25.0.3 because `JAVA_HOME`
+  was unset; the Maven projects target Java 21.
+- Ran 48 live HTTP checks against the isolated Compose stack, covering every
+  public route across Book, Employee, Borrowing, and Notifications; CRUD,
+  validation/not-found responses, USER/ADMIN authorization and ownership,
+  Saga success/rejection/return, notification read state, Gateway routing,
+  and direct-service authorization all passed. Removed only the isolated test
+  project's containers and volumes afterward; the existing named volumes and
+  unrelated Redis container were preserved.
 
 ## 5. Capability map
 
@@ -483,8 +500,8 @@ match the implementation.
 | 3 - Borrowing workflow and Saga | Complete | Added the Borrowing CQRS service, cross-service eligibility and book reservation contracts, and borrow/return Sagas. Employee eligibility requires `isDisciplined=true`; APIs return 202 and expose eventual status. Common 3, Book 19, Employee 14, Gateway 5, and Borrowing 22 tests pass. Live Axon verification passed for eligible borrow, unavailable-book rejection, ineligible-employee rejection, and return with Book readiness restored. |
 | 4 - User identity and authorization | Complete | Mock-token API/security tests pass; live Keycloak token accepted only with the configured issuer, signature, and audience. Wrong issuer, audience, and signature rejected; role enforcement returned 403. |
 | 5 - Notifications and messaging | Complete | In-app notifications for approved/rejected/returned borrowing events; owner-scoped inbox and idempotent read updates. Borrowing (42) and Gateway (9) tests pass. Compose verified approval and return notifications end to end. No Kafka or email infrastructure was added for the agreed scope. |
-| 6 - Local infrastructure | Complete | Compose startup, healthy services, Eureka registration, Keycloak JWT authorization, Book reads, and approved borrowing/return notification flows verified; stack stopped and named volumes retained. |
-| 7 - Quality and documentation | Complete | Service test results recorded above; Compose images built; README updated; end-to-end notification flow verified; `git diff --check` passed. |
+| 6 - Local infrastructure | Complete | Compose startup, healthy services, Eureka registration, Keycloak JWT authorization, Book reads, and approved borrowing/return notification flows verified; LF-only shell-script checkout rule added after Windows exposed CRLF startup failure. Isolated test stack stopped and its temporary volumes removed; original named volumes retained. |
+| 7 - Quality and documentation | Complete | Service suites re-run on updated main (92 tests, zero failures/errors); 48 live API checks passed; Compose configuration validated; README updated; end-to-end flows verified; `git diff --check` passed. |
 
 ### Decision log
 
