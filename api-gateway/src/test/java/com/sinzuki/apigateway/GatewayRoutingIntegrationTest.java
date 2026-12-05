@@ -95,6 +95,7 @@ class GatewayRoutingIntegrationTest {
 		registry.add("BOOK_SERVICE_URI", () -> uri);
 		registry.add("EMPLOYEE_SERVICE_URI", () -> uri);
 		registry.add("BORROWING_SERVICE_URI", () -> uri);
+		registry.add("USER_SERVICE_URI", () -> uri);
 	}
 
 	@Test
@@ -145,6 +146,18 @@ class GatewayRoutingIntegrationTest {
 	@Test
 	void routesNotificationApi() {
 		String path = "/api/v1/notifications";
+
+		webTestClient.get()
+				.uri("http://localhost:" + gatewayPort + path)
+				.headers(headers -> headers.setBearerAuth(tokenFor("USER")))
+				.exchange()
+				.expectStatus().isOk();
+		assertEquals(path, receivedPath.get());
+	}
+
+	@Test
+	void routesCurrentUserProfileApi() {
+		String path = "/api/v1/users/me";
 
 		webTestClient.get()
 				.uri("http://localhost:" + gatewayPort + path)

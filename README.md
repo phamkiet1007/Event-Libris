@@ -14,12 +14,14 @@ approved, rejected, or returned.
 | `bookservice` | Book commands, event-sourced state, and read API |
 | `employeeservice` | Employee commands, event-sourced state, and read API |
 | `borrowingservice` | Borrowing and return Sagas, status queries, and notification inbox |
+| `userservice` | Keycloak-linked user profiles persisted in PostgreSQL |
 | `commonservice` | Shared Axon messages and common API error handling |
 | `discoveryserver` | Eureka service registry |
 | Keycloak | Login, access tokens, realm roles, and employee identity |
 | Axon Server | Event storage and command, query, and event messaging |
 | Redis | API Gateway request-rate-limit buckets |
 | H2 | Book, Employee, and Borrowing read-model databases |
+| PostgreSQL | Persistent User Profile storage |
 
 ```mermaid
 flowchart LR
@@ -27,6 +29,7 @@ flowchart LR
     Gateway --> Book[Book service]
     Gateway --> Employee[Employee service]
     Gateway --> Borrowing[Borrowing service]
+    Gateway --> User[User Profile service]
     Gateway --> Discovery[Eureka]
     Gateway --> Redis[(Redis rate limiter)]
 
@@ -36,6 +39,7 @@ flowchart LR
     Book --> BookDB[(H2 read model)]
     Employee --> EmployeeDB[(H2 read model)]
     Borrowing --> BorrowingDB[(H2 read model and inbox)]
+    User --> UserDB[(PostgreSQL profiles)]
 
     Keycloak[Keycloak] -. issues JWT .-> Client
     Gateway -. validates JWT .-> Keycloak
@@ -52,6 +56,8 @@ flowchart LR
   compensates failed reservations.
 - Protect APIs with Keycloak-issued JWTs and `USER`/`ADMIN` roles. Users can
   access only their own borrowing records and notifications.
+- Store application profile details separately from Keycloak identity.
+  Keycloak remains responsible for login, credentials, and realm roles.
 - Deliver in-app notifications for borrowing approval, rejection, and return.
 
 ### Technology at a glance
@@ -62,7 +68,7 @@ flowchart LR
 | Event-driven domain | Axon Framework 4, Axon Server, CQRS, Event Sourcing, Saga |
 | Routing and discovery | Spring Cloud Gateway, Netflix Eureka |
 | Identity and API security | Keycloak, Spring Security OAuth2 Resource Server, JWT |
-| Supporting infrastructure | Redis, H2, Docker Compose |
+| Persistence and infrastructure | H2, PostgreSQL, Flyway, Redis, Docker Compose |
 | Build and tests | Maven Wrapper, JUnit, Spring Boot Test |
 
 The main borrowing flow is:
@@ -87,6 +93,7 @@ borrowing detail endpoint for its final status.
 api-gateway/       Gateway routes, security, and routing tests
 bookservice/       Book commands, events, projections, API, and tests
 borrowingservice/  Borrowing and return Sagas, inbox, API, and tests
+userservice/       Keycloak-linked user profiles, PostgreSQL persistence, API, and tests
 commonservice/     Shared messages and common error handling
 discoveryserver/   Eureka server
 employeeservice/   Employee commands, events, projections, API, and tests
@@ -104,11 +111,11 @@ Each service is a separate Maven project; there is no root Maven aggregator.
 ### Prerequisites
 
 - Docker Desktop with Docker Compose
-- Available ports: `8080`, `8081`, `9001`-`9003`, `6380`, `18124`,
-  `18024`, and `18761`
+- Available ports: `8080`, `8081`, `9001`-`9004`, `5433`, `6380`,
+  `18124`, `18024`, and `18761`
 
 From the repository root, create a local environment file and replace the
-example Keycloak administrator password with a strong local password:
+example Keycloak and PostgreSQL passwords with strong local passwords:
 
 ```powershell
 Copy-Item .env.example .env
@@ -129,6 +136,8 @@ following logs without stopping the services.
 | Book service | `http://localhost:9001` | Book API; protected when called directly |
 | Employee service | `http://localhost:9002` | Employee API; protected when called directly |
 | Borrowing service | `http://localhost:9003` | Borrowing and notification APIs; protected directly |
+| User service | `http://localhost:9004` | Current user's profile API; protected directly |
+| User profile database | `localhost:5433` | PostgreSQL profile storage |
 | Eureka | `http://localhost:18761` | Service registry dashboard |
 | Axon Server | `http://localhost:18024` | Event store and Axon administration |
 | Redis | `localhost:6380` | Gateway rate-limiter storage |
@@ -174,9 +183,10 @@ docker compose --env-file .env down
 ```
 
 This keeps named volumes. To intentionally delete the local Keycloak, Axon,
-and H2 data as well, run `docker compose --env-file .env down --volumes`.
-Keep `.env` local; it is ignored by Git. Kafka, email delivery, and a separate
-database server are not part of the current implementation.
+H2, and PostgreSQL data as well, run
+`docker compose --env-file .env down --volumes`. Keep `.env` local; it is
+ignored by Git. Kafka and email delivery are not part of the current
+implementation.
 
 ## API overview
 
@@ -202,6 +212,25 @@ application role.
 | `POST` | `/api/v1/borrowings/{borrowingId}/return` | `USER` or `ADMIN` | Request a book return |
 | `GET` | `/api/v1/notifications` | `USER` or `ADMIN` | Read the caller's notification inbox |
 | `PATCH` | `/api/v1/notifications/{notificationId}/read` | `USER` or `ADMIN` | Mark an owned notification as read |
+| `GET` | `/api/v1/users/me` | `USER` or `ADMIN` | Get the caller's profile |
+| `PUT` | `/api/v1/users/me` | `USER` or `ADMIN` | Create or update the caller's profile |
+
+The User Service keys profiles by the validated token's `sub` claim. The
+`employeeId` returned in the profile is taken from the signed token, not from
+the request body; it assumes the Keycloak user attribute is configured
+correctly and does not independently query Employee. Profile email is
+application data, is not verified by this API, and must not be used for
+authentication or email delivery until verification is implemented. Keycloak
+remains the source of login credentials and roles.
+
+Create or update the current user's profile:
+
+```json
+{
+  "email": "reader@example.com",
+  "displayName": "Library Reader"
+}
+```
 
 ### Example request bodies
 
@@ -256,17 +285,27 @@ another employee is hidden and returns HTTP 404.
 
 ## Configuration notes
 
-The Compose stack uses persistent, file-backed H2 databases in named volumes.
-When running services outside Compose, Book, Employee, and Borrowing default to
-separate in-memory H2 databases, so their read-model data is temporary. For a
-different database, set the service's datasource environment variables and add
-the matching JDBC driver.
+The Compose stack uses persistent, file-backed H2 databases in named volumes
+and a persistent PostgreSQL volume for user profiles. When running services
+outside Compose, Book, Employee, Borrowing, and User default to separate
+in-memory H2 databases, so their data is temporary. The User Service applies
+its Flyway migration on startup. For a different database, set the service's
+datasource environment variables and add the matching JDBC driver and
+migration support.
+
+The PostgreSQL volume is separate from any prior MySQL data volume. Switching
+from an earlier MySQL-backed setup does not migrate profile records
+automatically; keep the old volume intact and export/import its data
+deliberately if it contains profiles that need to be retained.
 
 Common settings are configurable through environment variables:
 
 | Variable | Default | Used for |
 |---|---|---|
 | `BOOK_SERVER_PORT` / `EMPLOYEE_SERVER_PORT` / `BORROWING_SERVER_PORT` | `9001` / `9002` / `9003` | Domain service ports |
+| `USER_SERVER_PORT` / `USER_DATASOURCE_URL` | `9004` / H2 in-memory by default | User Service port and database |
+| `USER_DB_NAME` / `USER_DB_USER` / `USER_DB_PASSWORD` | Values in `.env.example` | Local Compose PostgreSQL database |
+| `USER_HOST_PORT` / `USER_DB_HOST_PORT` | `9004` / `5433` | User Service and local PostgreSQL host ports |
 | `API_GATEWAY_PORT` / `DISCOVERY_SERVER_PORT` | `8080` / `8761` | Gateway and Eureka ports |
 | `EUREKA_SERVER_URL` | `http://localhost:8761/eureka/` | Service registration and discovery |
 | `AXON_SERVER_SERVERS` | `localhost:8124` | Axon Server gRPC address |
@@ -291,7 +330,7 @@ Push-Location commonservice
 if ($LASTEXITCODE -ne 0) { Pop-Location; throw "commonservice install failed" }
 Pop-Location
 
-foreach ($service in @("bookservice", "employeeservice", "discoveryserver", "api-gateway", "borrowingservice")) {
+foreach ($service in @("bookservice", "employeeservice", "discoveryserver", "api-gateway", "borrowingservice", "userservice")) {
     Push-Location $service
     .\mvnw.cmd clean test
     if ($LASTEXITCODE -ne 0) { Pop-Location; throw "$service tests failed" }
@@ -299,7 +338,8 @@ foreach ($service in @("bookservice", "employeeservice", "discoveryserver", "api
 }
 ```
 
-Book and Employee API tests use mocked Axon gateways; unit tests cover
+Book and Employee API tests use mocked Axon gateways; User Service API tests
+use an isolated H2 database and test JWT authentication. Unit tests cover
 aggregates and projections separately. Gateway routing tests use a local stub
 backend. Live borrowing and notification flows require the Compose
 infrastructure and all domain services to be healthy. The current automated
