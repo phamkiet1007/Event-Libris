@@ -28,6 +28,10 @@
   implementation files; update the plan only if the user requests it or the
   investigation materially changes recorded project status.
 
+## Local Docker workflow
+
+Follow the local Docker and phase delivery rules in the root [AGENTS.md](../AGENTS.md).
+
 ## Project constraints
 
 - Use the reference repository for architecture and expected behavior, not
@@ -36,7 +40,7 @@
 - Keep credentials, tokens, private keys, and real secrets out of tracked files.
 - Follow the repository's existing conventions and validate changes with the
   smallest relevant tests/builds; record results and limitations in the plan.
-- Do not create commits unless the user explicitly asks.
+- The phase delivery rule in AGENTS.md authorizes commits and pushes for completed phases.
 
 ## Branch, commit, and pull request conventions
 
@@ -74,5 +78,6 @@
   - [ ] No secrets or unrelated generated files included
   ```
 
-- Do not claim tests or checks passed unless they were actually run. Do not
+- Do not claim tests or checks passed unless they were actually run. Outside
+  phase delivery, do not
   create branches, commits, or pull requests unless the user explicitly asks.
