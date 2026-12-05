@@ -6,5 +6,5 @@ import lombok.Data;
 @Data
 @AllArgsConstructor
 public class GetBookDetailQuery {
-    private String Id;
+    private String id;
 }
