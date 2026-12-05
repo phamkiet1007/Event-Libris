@@ -11,7 +11,6 @@ import lombok.Setter;
 @AllArgsConstructor
 @NoArgsConstructor
 public class BorrowingRequestModel {
-    @NotBlank
     private String employeeId;
 
     @NotBlank

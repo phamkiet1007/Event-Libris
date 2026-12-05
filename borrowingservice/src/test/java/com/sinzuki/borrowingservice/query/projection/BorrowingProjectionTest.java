@@ -84,7 +84,7 @@ class BorrowingProjectionTest {
 
     @Test
     void queryReturnsMappedBorrowing() {
-        when(repository.findAll()).thenReturn(List.of(new Borrowing(
+        when(repository.findAllByEmployeeId("employee-1")).thenReturn(List.of(new Borrowing(
                 "borrowing-1",
                 "employee-1",
                 "book-1",
@@ -92,7 +92,7 @@ class BorrowingProjectionTest {
                 null
         )));
 
-        List<BorrowingResponseModel> result = projection.handle(new GetAllBorrowingsQuery());
+        List<BorrowingResponseModel> result = projection.handle(new GetAllBorrowingsQuery("employee-1"));
 
         assertEquals(1, result.size());
         assertEquals(BorrowingStatus.BORROWED, result.get(0).getStatus());

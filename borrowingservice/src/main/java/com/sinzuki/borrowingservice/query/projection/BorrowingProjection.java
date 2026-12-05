@@ -70,7 +70,10 @@ public class BorrowingProjection {
 
     @QueryHandler
     public List<BorrowingResponseModel> handle(GetAllBorrowingsQuery query) {
-        return repository.findAll().stream()
+        List<Borrowing> borrowings = query.getEmployeeId() == null
+                ? repository.findAll()
+                : repository.findAllByEmployeeId(query.getEmployeeId());
+        return borrowings.stream()
                 .map(this::toResponse)
                 .toList();
     }
