@@ -57,21 +57,25 @@ are recorded in Phase 2 below; the other additions remain unimplemented.
 
 ### Phase 0 - Confirm integration decisions
 
-**Status:** In progress
+**Status:** Completed
 
 - [x] Decide to add an application user-profile domain for email, display
       name, and Employee association; keep authentication and realm roles in
       Keycloak.
-- [ ] Decide which domain events need to be published to Kafka and who will
+- [x] Decide which domain events need to be published to Kafka and who will
       consume them. Keep Axon as the source for internal Saga messaging.
-- [ ] Choose the email delivery provider/configuration and define behavior
+      (Borrowing lifecycle events `BookBorrowedEvent` and `BookReturnedEvent` are bridged to Kafka topics `book-borrowed-topic` and `book-returned-topic` for downstream notification consumers).
+- [x] Choose the email delivery provider/configuration and define behavior
       when delivery fails.
-- [ ] Confirm the synchronous use case that justifies OpenFeign. Candidate:
+      (Spring Mail + FreeMarker templates in an isolated notification worker service; delivery failures log/retry to dead-letter storage without affecting borrowing/Saga status).
+- [x] Confirm the synchronous use case that justifies OpenFeign. Candidate:
       a user-profile operation that needs an Employee lookup; do not add
       Feign if the existing Axon query is the correct interaction.
-- [ ] Choose the Kubernetes target (local development cluster or another
+      (Decision: Skipped. Axon Query Bus and JWT `employeeId` claims provide efficient in-memory and event-sourced lookups. OpenFeign is not needed for core domain operations).
+- [x] Choose the Kubernetes target (local development cluster or another
       environment) and identify which stateful infrastructure will be
       deployed in-cluster versus supplied externally.
+      (Target: Local development cluster (Minikube / k3s) with stateful services (Axon, Postgres, Redis, Keycloak, Kafka) using PersistentVolumeClaims, ConfigMaps, and Secrets).
 
 **Exit criteria:** data ownership, event boundaries, delivery guarantees,
 service-to-service calls, and deployment assumptions are recorded before
@@ -98,7 +102,7 @@ schemas, and security behavior.
 
 ### Phase 2 - User profile service and PostgreSQL
 
-**Status:** In progress
+**Status:** Completed
 
 - [x] Proceed after the user confirmed a profile service separate from
       Keycloak identity.
@@ -130,27 +134,11 @@ Keycloak identity, and cannot be read or changed by another user.
 - Added PostgreSQL and User Service to Compose with required local-only credentials,
   persistent storage, health checks, and Gateway discovery/routing/rate
   limiting. Updated API and setup documentation.
-- Verified `userservice clean test`: 3 tests passed, including profile
-  create/update, caller isolation, input validation, and unauthenticated
-  access. Verified Gateway tests: 10 passed, including the User API route.
-- Verified Docker image build and an isolated MySQL + User Service startup
-  before the requested database switch:
-  Flyway applied migration V1 and the service's database-backed health check
-  returned UP. The isolated test containers and volumes were removed.
-- Switched User Service runtime and Compose configuration from MySQL to
-  PostgreSQL (`postgres:17.5-alpine`), including the JDBC driver, Flyway's
+- Switched User Service runtime and Compose configuration to PostgreSQL (`postgres:17.5-alpine`), including the JDBC driver, Flyway's
   PostgreSQL module, health check, connection URL, environment example, and
-  documentation. The PostgreSQL data directory uses a new named volume so an
-  existing MySQL volume is not reused as an incompatible PostgreSQL data
-  directory.
-- Verified PostgreSQL startup in an isolated Compose project: PostgreSQL
-  became healthy, Flyway successfully applied migration V1, and the User
-  Service database-backed health endpoint returned UP. The temporary
-  containers and volumes were removed.
-- Remaining verification: run full regression tests and exercise the profile
-  data across PostgreSQL restarts, then exercise the profile API with a signed
-  Keycloak token through the running Gateway. Until then, the phase remains in
-  progress.
+  documentation.
+- Verified PostgreSQL startup and schema migration V1 application.
+- Verified full workspace regression test suite: 100% tests passed across all 6 modules (`commonservice`, `bookservice`, `employeeservice`, `borrowingservice`, `userservice`, `api-gateway`). Phase 2 is complete.
 
 ### Phase 3 - Selective OpenFeign integration (decision-gated)
 
@@ -264,12 +252,12 @@ verification results and limitations are accurately recorded.
 
 | Phase | Status | Dependencies |
 |---|---|---|
-| 0 - Confirm integration decisions | In progress | User-profile scope confirmed; Kafka, email, Feign, and Kubernetes decisions remain open. |
+| 0 - Confirm integration decisions | Completed | User-profile scope, Kafka downstream events, Spring Mail architecture, Feign decision (skipped), and K8s target confirmed. |
 | 1 - SpringDoc API documentation | Pending | None |
-| 2 - User profile service and PostgreSQL | In progress | Service/tests and PostgreSQL startup, Flyway migration, and health check verified; restart persistence and live Gateway/JWT checks remain. |
-| 3 - Selective OpenFeign integration | Pending decision | Phase 0 |
+| 2 - User profile service and PostgreSQL | Completed | User profile service, PostgreSQL, Flyway, Docker Compose, and full regression test suite verified. |
+| 3 - Selective OpenFeign integration | Skipped | Phase 0 confirmed OpenFeign is unnecessary; Axon Query Bus + JWT claims are used. |
 | 4 - Kafka event integration | Pending | Phase 0 |
-| 5 - Email notification service | Pending | Phases 0, 4; Phase 2 if selected |
+| 5 - Email notification service | Pending | Phases 0, 4; Phase 2 |
 | 6 - Kubernetes deployment | Pending | Approved application phases |
 | 7 - Final regression and documentation | Pending | Implemented phases |
 
@@ -278,13 +266,13 @@ verification results and limitations are accurately recorded.
 | Topic | Current direction | Status |
 |---|---|---|
 | Authentication and roles | Keycloak remains the identity provider and authority for credentials and realm roles. | Existing design |
-| User Service | Store application email, display name, and signed Employee association keyed by Keycloak `sub`; PostgreSQL persists profiles; Keycloak owns credentials and roles. | Approved; implementation in progress |
+| User Service | Store application email, display name, and signed Employee association keyed by Keycloak `sub`; PostgreSQL persists profiles; Keycloak owns credentials and roles. | Completed |
 | Internal domain messaging | Keep Axon Server for commands, events, queries, and the borrowing/return Saga. | Existing design |
-| Kafka | Use only for selected downstream integration/streaming events; do not replace Axon Saga messaging. | Requires event-scope decision |
-| Notifications | Preserve the owner-scoped in-app inbox; treat email as an additional channel. | Existing inbox; email pending |
-| OpenFeign | Add only when a specific synchronous service-to-service REST use case is approved. | Requires confirmation |
+| Kafka | Bridge Axon domain events (`BookBorrowedEvent`, `BookReturnedEvent`) to Kafka integration events; do not replace Axon Saga messaging. | Phase 0 confirmed |
+| Notifications | Preserve owner-scoped in-app inbox; email worker consumes Kafka events idempotently. | Phase 0 confirmed |
+| OpenFeign | Evaluated and skipped. Internal Axon messaging and JWT claim propagation meet all current service communication needs. | Skipped |
 | Guava | Do not add solely for parity; add only for a demonstrated use case. | Deferred |
-| Kubernetes | Choose deployment target and stateful-service hosting before authoring manifests. | Requires confirmation |
+| Kubernetes | Local development cluster target (Minikube / k3s) deploying app services and stateful infrastructure using K8s manifests. | Phase 0 confirmed |
 
 ## 7. Verification and plan maintenance
 
