@@ -1,5 +1,6 @@
 package com.sinzuki.userservice.security;
 
+import com.sinzuki.userservice.profile.NotificationRecipientController;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -31,6 +32,7 @@ public class SecurityConfiguration {
                     }
                     authorize
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, NotificationRecipientController.PATH).permitAll()
                         .requestMatchers("/api/v1/users/me").hasAnyRole("USER", "ADMIN")
                         .anyRequest().denyAll();
                 })

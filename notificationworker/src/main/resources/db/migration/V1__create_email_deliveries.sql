@@ -1,0 +1,6 @@
+CREATE TABLE notifications.email_deliveries (
+    event_id VARCHAR(255) PRIMARY KEY,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('READY', 'SENDING', 'SENT', 'SKIPPED', 'FAILED')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

@@ -28,14 +28,12 @@ The current repository already contains:
   Docker Compose, and a root README.
 - Lombok and Bean Validation in relevant services.
 
-The following are not currently implemented:
-OpenFeign, email delivery with FreeMarker and Spring Mail,
-and Kubernetes manifests.
+OpenFeign was skipped. Kubernetes deployment manifests remain pending.
 
 **Baseline status:** repository inventory and dependency/configuration checks
 completed on 2026-12-05. User Service implementation and targeted verification
 are recorded in Phase 2 below. SpringDoc and Kafka verification are recorded in
-Phases 1 and 4.
+Phases 1 and 4. Email delivery implementation and verification are recorded in Phase 5.
 
 ## 3. Design principles
 
@@ -214,28 +212,35 @@ forward to Phase 5, where the email worker will own those behaviors.
 
 ### Phase 5 - Email notification service
 
-**Status:** Pending; depends on Phases 0 and 4 (and Phase 2 only if profiles
-are selected as the source of recipient data)
+**Status:** Completed
 
-- [ ] Define email-worthy events, recipients, consent/eligibility rules, and
-      behavior for profiles without a deliverable email address.
-- [ ] Add a separate notification worker/service consuming the agreed Kafka
-      integration events; preserve the current in-app inbox.
-- [ ] Add FreeMarker templates and Spring Mail configuration using
-      environment-provided SMTP settings and secrets.
-- [ ] Make email processing idempotent so retries or replayed events do not
-      send duplicate messages; record delivery failure and retry outcomes.
-- [ ] Avoid logging access tokens, SMTP credentials, or unnecessary personal
-      data.
-- [ ] Test template rendering, recipient selection, duplicate handling,
-      transient/permanent mail failures, and dead-letter behavior using a
-      local mail test server or mocked mail sender.
-- [ ] Add the worker and any local mail test tooling to Compose only where
-      useful for development; document production SMTP setup separately.
+- [x] Require current opt-in for the linked employee and the verified Keycloak
+      email. Skip historical, missing, and ambiguous recipients.
+- [x] Add a separate Kafka consumer and preserve the in-app notification inbox.
+- [x] Add FreeMarker templates and environment-configured Spring Mail.
+- [x] Persist deduplication and SMTP attempt state in PostgreSQL. Retry known
+      transient failures and publish permanent, exhausted, or unconfirmed
+      deliveries to the corresponding dead-letter topic.
+- [x] Keep credentials and recipient addresses out of delivery error logs.
+- [x] Verify recipient selection, both templates, replay handling, SMTP failures,
+      and dead-letter delivery.
+- [x] Add an optional Compose email profile with Mailpit and document external
+      SMTP and PostgreSQL configuration.
 
-**Exit criteria:** eligible events generate the intended email once under
-normal/retry conditions, while delivery failure remains observable and does
-not corrupt borrowing state.
+**Verification (2026-12-05):**
+
+- All four User Service tests and the worker's embedded Kafka integration test
+  passed on Java 21. They covered authenticated consent, historical and
+  ambiguous recipients, SMTP 450 retry, SMTP 550 rejection, duplicate events,
+  and unconfirmed outcomes.
+- The isolated Compose email profile passed readiness checks. Live authenticated
+  Gateway calls set consent and completed borrowing and return. Mailpit received
+  exactly two rendered messages for the linked recipient. Replaying a Kafka
+  record kept the count unchanged, and an invalid event reached the DLT.
+- SMTP and the delivery ledger have independent commits. A replay of a
+  `SENDING` row is routed to the DLT for review because SMTP acceptance
+  cannot be established reliably.
+
 
 ### Phase 6 - Kubernetes deployment
 
@@ -288,7 +293,7 @@ verification results and limitations are accurately recorded.
 | 2 - User profile service and PostgreSQL | Completed | User profile service, PostgreSQL, Flyway, Docker Compose, and full regression test suite verified. |
 | 3 - Selective OpenFeign integration | Skipped | Phase 0 confirmed OpenFeign is unnecessary; Axon Query Bus + JWT claims are used. |
 | 4 - Kafka event integration | Completed | Phase 0. Publisher, topics, replay identity, and outage recovery verified. |
-| 5 - Email notification service | Pending | Phases 0, 4; Phase 2 |
+| 5 - Email notification service | Completed | Opt-in SMTP delivery, durable deduplication, and dead letters verified. |
 | 6 - Kubernetes deployment | Pending | Approved application phases |
 | 7 - Final regression and documentation | Pending | Implemented phases |
 
@@ -300,7 +305,7 @@ verification results and limitations are accurately recorded.
 | User Service | Store application email, display name, and signed Employee association keyed by Keycloak `sub`; PostgreSQL persists profiles; Keycloak owns credentials and roles. | Completed |
 | Internal domain messaging | Keep Axon Server for commands, events, queries, and the borrowing/return Saga. | Existing design |
 | Kafka | Bridge Axon `BorrowingApprovedEvent` and `BorrowingReturnedEvent` to versioned Kafka integration events with at-least-once delivery. | Completed |
-| Notifications | Preserve owner-scoped in-app inbox; email worker consumes Kafka events idempotently. | Phase 0 confirmed |
+| Notifications | Preserve owner-scoped in-app inbox and deliver opted-in borrowing emails through a separate Kafka worker. | Completed |
 | OpenFeign | Evaluated and skipped. Internal Axon messaging and JWT claim propagation meet all current service communication needs. | Skipped |
 | Guava | Do not add solely for parity; add only for a demonstrated use case. | Deferred |
 | Kubernetes | Local development cluster target (Minikube / k3s) deploying app services and stateful infrastructure using K8s manifests. | Phase 0 confirmed |

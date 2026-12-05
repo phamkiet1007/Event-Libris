@@ -14,14 +14,17 @@ approved, rejected, or returned.
 | `bookservice` | Book commands, event-sourced state, and read API |
 | `employeeservice` | Employee commands, event-sourced state, and read API |
 | `borrowingservice` | Borrowing and return Sagas, status queries, and notification inbox |
-| `userservice` | Keycloak-linked user profiles persisted in PostgreSQL |
+| `userservice` | Keycloak-linked user profiles and email consent persisted in PostgreSQL |
+| `notificationworker` | Optional borrowing email delivery, retry, and dead letters |
 | `commonservice` | Shared Axon messages and common API error handling |
 | `discoveryserver` | Eureka service registry |
 | Keycloak | Login, access tokens, realm roles, and employee identity |
 | Axon Server | Event storage and command, query, and event messaging |
 | Redis | API Gateway request-rate-limit buckets |
 | H2 | Book, Employee, and Borrowing read-model databases |
-| PostgreSQL | Persistent User Profile storage |
+| PostgreSQL | Persistent user profiles and email delivery ledger |
+| Kafka and ZooKeeper | Downstream borrowing lifecycle topics |
+| Mailpit | Optional local SMTP capture and inbox |
 
 ```mermaid
 flowchart LR
@@ -40,6 +43,11 @@ flowchart LR
     Employee --> EmployeeDB[(H2 read model)]
     Borrowing --> BorrowingDB[(H2 read model and inbox)]
     User --> UserDB[(PostgreSQL profiles)]
+    Borrowing --> Kafka[Kafka]
+    Kafka --> MailWorker[Email worker]
+    MailWorker --> User
+    MailWorker --> DeliveryDB[(PostgreSQL delivery ledger)]
+    MailWorker --> SMTP[SMTP relay or Mailpit]
 
     Keycloak[Keycloak] -. issues JWT .-> Client
     Gateway -. validates JWT .-> Keycloak
@@ -69,6 +77,7 @@ flowchart LR
 | Routing and discovery | Spring Cloud Gateway, Netflix Eureka |
 | Identity and API security | Keycloak, Spring Security OAuth2 Resource Server, JWT |
 | Persistence and infrastructure | H2, PostgreSQL, Flyway, Redis, Docker Compose |
+| Email integration | Spring Kafka, Spring Mail, FreeMarker, Mailpit |
 | Build and tests | Maven Wrapper, JUnit, Spring Boot Test |
 
 The main borrowing flow is:
@@ -93,7 +102,8 @@ borrowing detail endpoint for its final status.
 api-gateway/       Gateway routes, security, and routing tests
 bookservice/       Book commands, events, projections, API, and tests
 borrowingservice/  Borrowing and return Sagas, inbox, API, and tests
-userservice/       Keycloak-linked user profiles, PostgreSQL persistence, API, and tests
+userservice/       Keycloak-linked user profiles, email consent, API, and tests
+notificationworker/ Kafka consumer, SMTP delivery, templates, and tests
 commonservice/     Shared messages and common error handling
 discoveryserver/   Eureka server
 employeeservice/   Employee commands, events, projections, API, and tests
@@ -408,6 +418,59 @@ For local inspection, run:
 docker compose exec kafka kafka-console-consumer --bootstrap-server kafka:29092 --topic book-borrowed-topic --from-beginning --property print.key=true
 ```
 
-The local broker uses plaintext listeners and single-replica topics. The
-email worker will own downstream retry, dead-letter handling, and durable
-deduplication when it is added in Phase 5.
+The local broker uses plaintext listeners and single-replica topics.
+
+## Email notifications
+
+The optional `notificationworker` consumer sends email when a borrowing is
+approved or a book is returned. The in-app inbox continues to show approval,
+rejection, and return notifications.
+
+Email starts disabled for all profiles. To opt in, send a normal authenticated
+`PUT /api/v1/users/me` with `emailNotificationsEnabled: true` in addition to
+`email` and `displayName`. The token must have an `employeeId` and its verified
+Keycloak email must match the profile email. Use `false` to opt out. Omitting
+the flag preserves consent for the same email and employee, while changing
+either clears consent unless the request opts in again with matching claims.
+The worker sends only if one profile for the employee is eligible at delivery
+time and its current consent was active when the event occurred. Missing or
+ambiguous recipients are skipped.
+
+For local development, set `NOTIFICATION_LOOKUP_TOKEN` in `.env` to a random
+secret shared by User Service and the worker, then start the email profile:
+
+```powershell
+docker compose --env-file .env --profile email up --build -d
+```
+
+Mailpit captures email locally at `http://localhost:8025`. The worker's
+recipient lookup stays on the internal User Service route and the API Gateway
+does not forward it. The route denies requests when its token is unset.
+
+The worker records attempts and outcomes in the PostgreSQL
+`notifications.email_deliveries` table using the Kafka `eventId` as its
+primary key. A known transient SMTP rejection or a failed recipient lookup
+gets up to two retries after the first attempt. Permanent failures, exhausted
+retries, malformed events, and unconfirmed SMTP outcomes go to
+`book-borrowed-topic-dlt` or `book-returned-topic-dlt`. Each dead letter
+records the source Kafka coordinates and a reason. A valid event also includes
+the v1 envelope. Read the DLT and check SMTP delivery before investigating or
+manually redriving unconfirmed messages.
+
+SMTP and PostgreSQL have independent commits. If the worker loses the
+connection after an SMTP attempt begins or stops before it can record the
+result, it routes that event for review on redelivery. This avoids an
+automatic second send at the cost of leaving some deliveries unconfirmed.
+Dedupe also applies when Kafka resends an already completed event.
+
+For production, deploy the worker with its own PostgreSQL database or service
+account with access to the `notifications` schema. Set
+`NOTIFICATION_DATASOURCE_URL`, `NOTIFICATION_DATASOURCE_USERNAME`, and
+`NOTIFICATION_DATASOURCE_PASSWORD`. Provision the two event topics and their
+DLTs and configure `KAFKA_BOOTSTRAP_SERVERS`. Set
+`NOTIFICATION_USER_SERVICE_URL` to a private HTTPS endpoint and supply the same
+`NOTIFICATION_LOOKUP_TOKEN` to both services through secret management.
+Configure `NOTIFICATION_MAIL_FROM`, `NOTIFICATION_SMTP_HOST`,
+`NOTIFICATION_SMTP_PORT`, `NOTIFICATION_SMTP_USERNAME`,
+`NOTIFICATION_SMTP_PASSWORD`, `NOTIFICATION_SMTP_AUTH=true`, and
+`NOTIFICATION_SMTP_STARTTLS=true` for an authenticated SMTP relay.

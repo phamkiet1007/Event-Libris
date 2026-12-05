@@ -1,6 +1,8 @@
 package com.sinzuki.userservice.profile;
 
 import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -11,6 +13,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -22,7 +25,8 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.datasource.driver-class-name=org.h2.Driver",
-        "spring.jpa.hibernate.ddl-auto=validate"
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "notification.lookup-token=test-lookup-token"
 })
 @AutoConfigureMockMvc
 class UserProfileApiIntegrationTest {
@@ -65,7 +69,7 @@ class UserProfileApiIntegrationTest {
                 .andExpect(jsonPath("$.email").value("new-reader@example.com"))
                 .andExpect(jsonPath("$.displayName").value("Updated Reader"));
 
-        assertEquals(1, repository.count());
+        assertEquals("new-reader@example.com", repository.findById("keycloak-user-1").orElseThrow().getEmail());
     }
 
     @Test
@@ -83,6 +87,53 @@ class UserProfileApiIntegrationTest {
     void rejectsRequestsWithoutAuthentication() throws Exception {
         mockMvc.perform(get("/api/v1/users/me"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void protectsRecipientLookupAndAppliesConsentAndEventTime() throws Exception {
+        String request = """
+                {"email":"consent@example.test","displayName":"Consent Reader","emailNotificationsEnabled":true}
+                """;
+        mockMvc.perform(put("/api/v1/users/me").with(userJwt("consent-sub", "consent-employee"))
+                        .contentType(APPLICATION_JSON).content(request))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(put("/api/v1/users/me").with(verifiedReader("consent-sub"))
+                        .contentType(APPLICATION_JSON).content(request))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.emailNotificationsEnabled").value(true));
+        String lookup = """
+                {"employeeId":"consent-employee","occurredAt":"%s"}
+                """;
+        String future = lookup.formatted(Instant.now().plusSeconds(3600));
+        mockMvc.perform(post(NotificationRecipientController.PATH).contentType(APPLICATION_JSON).content(future))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(NotificationRecipientController.PATH).contentType(APPLICATION_JSON)
+                        .header("X-Notification-Token", "test-lookup-token")
+                        .content(lookup.formatted(Instant.EPOCH)))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post(NotificationRecipientController.PATH).contentType(APPLICATION_JSON)
+                        .header("X-Notification-Token", "test-lookup-token").content(future))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value("consent@example.test"));
+
+        mockMvc.perform(put("/api/v1/users/me").with(verifiedReader("second-consent-sub"))
+                        .contentType(APPLICATION_JSON).content(request))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(NotificationRecipientController.PATH).contentType(APPLICATION_JSON)
+                        .header("X-Notification-Token", "test-lookup-token").content(future))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(put("/api/v1/users/me").with(verifiedReader("consent-sub"))
+                        .contentType(APPLICATION_JSON)
+                        .content(request.replace("consent@example.test", "updated@example.test")
+                                .replace(",\"emailNotificationsEnabled\":true", "")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.emailNotificationsEnabled").value(false));
+    }
+
+    private RequestPostProcessor verifiedReader(String subject) {
+        return jwt().jwt(token -> token.subject(subject)
+                .claim("employeeId", "consent-employee")
+                .claim("email", "consent@example.test")
+                .claim("email_verified", true)).authorities(new SimpleGrantedAuthority("ROLE_USER"));
     }
 
     private RequestPostProcessor userJwt(String subject, String employeeId) {
