@@ -1,193 +1,306 @@
 # Event-Libris
 
-## Local configuration
+Event-Libris is a Java 21 learning project that implements a library system
+with Spring Boot microservices, CQRS/Event Sourcing, and an asynchronous
+borrowing Saga. Users can browse books, borrow an available book, follow the
+borrowing status, and receive in-app notifications when a borrowing is
+approved, rejected, or returned.
 
-The services have local-development defaults and can be overridden with
-environment variables. Book, Employee, and Borrowing use separate H2
-in-memory databases by default; their read-model data is temporary. To use a
-different JDBC database, provide its URL and credentials and add the matching
-JDBC driver dependency.
+## How the system fits together
 
-| Variable | Default | Used by |
-|---|---|---|
-| `BOOK_SERVER_PORT` | `9001` | Book service |
-| `EMPLOYEE_SERVER_PORT` | `9002` | Employee service |
-| `BORROWING_SERVER_PORT` | `9003` | Borrowing service |
-| `DISCOVERY_SERVER_PORT` | `8761` | Eureka discovery server |
-| `API_GATEWAY_PORT` | `8080` | API Gateway |
-| `EUREKA_SERVER_URL` | `http://localhost:8761/eureka/` | Book, Employee, Borrowing, and Gateway |
-| `AXON_SERVER_SERVERS` | `localhost:8124` | Book, Employee, and Borrowing |
-| `KEYCLOAK_ISSUER_URI` | `http://localhost:8081/realms/event-libris` | JWT issuer validation |
-| `KEYCLOAK_JWK_SET_URI` | `http://localhost:8081/realms/event-libris/protocol/openid-connect/certs` | JWT signature verification |
-| `KEYCLOAK_API_AUDIENCE` | `event-libris-api` | Required JWT audience |
-| `BOOK_SERVICE_URI` | `lb://bookservice` | Gateway Book route |
-| `EMPLOYEE_SERVICE_URI` | `lb://employeeservice` | Gateway Employee route |
-| `BORROWING_SERVICE_URI` | `lb://borrowingservice` | Gateway Borrowing route |
-| `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Gateway rate limiter |
-| `GATEWAY_RATE_LIMIT_REPLENISH_RATE` | `10` requests/second | Per-client-IP Gateway limit |
-| `GATEWAY_RATE_LIMIT_BURST_CAPACITY` | `20` requests | Per-client-IP Gateway burst |
-| `BOOK_DATASOURCE_URL` | `jdbc:h2:mem:bookDB` | Book service |
-| `BOOK_DATASOURCE_USERNAME` / `BOOK_DATASOURCE_PASSWORD` | `sa` / empty | Book service |
-| `EMPLOYEE_DATASOURCE_URL` | `jdbc:h2:mem:employeeDB` | Employee service |
-| `EMPLOYEE_DATASOURCE_USERNAME` / `EMPLOYEE_DATASOURCE_PASSWORD` | `sa` / empty | Employee service |
-| `BORROWING_DATASOURCE_URL` | `jdbc:h2:mem:borrowingDB` | Borrowing service |
-| `BORROWING_DATASOURCE_USERNAME` / `BORROWING_DATASOURCE_PASSWORD` | `sa` / empty | Borrowing service |
-| `BOOK_JPA_DDL_AUTO` / `EMPLOYEE_JPA_DDL_AUTO` | `update` | Book and Employee |
-| `BORROWING_JPA_DDL_AUTO` / `BORROWING_H2_CONSOLE_ENABLED` | `update` / `true` | Borrowing service |
-| `BOOK_H2_CONSOLE_ENABLED` / `EMPLOYEE_H2_CONSOLE_ENABLED` | `true` | Book and Employee |
+| Service | Responsibility |
+|---|---|
+| `api-gateway` | Public API entry point, JWT authorization, routing, and rate limiting |
+| `bookservice` | Book commands, event-sourced state, and read API |
+| `employeeservice` | Employee commands, event-sourced state, and read API |
+| `borrowingservice` | Borrowing and return Sagas, status queries, and notification inbox |
+| `commonservice` | Shared Axon messages and common API error handling |
+| `discoveryserver` | Eureka service registry |
+| Keycloak | Login, access tokens, realm roles, and employee identity |
+| Axon Server | Event storage and command, query, and event messaging |
+| Redis | API Gateway request-rate-limit buckets |
+| H2 | Book, Employee, and Borrowing read-model databases |
 
-For deployments, set database credentials outside source control and disable
-the H2 console. The defaults are for local learning only.
+```mermaid
+flowchart LR
+    Client[Client] --> Gateway[API Gateway]
+    Gateway --> Book[Book service]
+    Gateway --> Employee[Employee service]
+    Gateway --> Borrowing[Borrowing service]
+    Gateway --> Discovery[Eureka]
+    Gateway --> Redis[(Redis rate limiter)]
 
-The Gateway exposes the Book API at `/api/v1/books`, the Employee API at
-`/api/v1/employees`, the Borrowing API at `/api/v1/borrowings`, and the
-notification inbox at `/api/v1/notifications`; it discovers service instances
-through Eureka. Start Axon Server before Book, Employee, and Borrowing; start
-Discovery and Redis before the Gateway and downstream services. Redis backs a
-token-bucket rate limit for all API routes: 10
-requests/second, burst up to 20, one token per request, keyed by the client's
-remote IP. Requests exceeding the limit receive HTTP 429.
-Configure the limit variables for the deployment; when running behind a
-reverse proxy, ensure the Gateway's remote address represents the intended
-client identity before relying on per-client limits.
+    Book --> Axon[Axon Server]
+    Employee --> Axon
+    Borrowing --> Axon
+    Book --> BookDB[(H2 read model)]
+    Employee --> EmployeeDB[(H2 read model)]
+    Borrowing --> BorrowingDB[(H2 read model and inbox)]
 
-Borrowing requests return HTTP 202 with a borrowing ID because eligibility
-checks and book reservation run asynchronously as a Saga. Poll
-`GET /api/v1/borrowings/{id}` for `PENDING`, `BORROWED`, `REJECTED`,
-`RETURN_PENDING`, or `RETURNED`, including a rejection reason; only an
-existing Employee whose `isDisciplined` value is `true` is eligible. Return a
-borrowed book with
-`POST /api/v1/borrowings/{id}/return`; the book is released and the borrowing
-eventually becomes `RETURNED`.
+    Keycloak[Keycloak] -. issues JWT .-> Client
+    Gateway -. validates JWT .-> Keycloak
+```
 
-All API routes require a signed Keycloak access token with the configured
-issuer and `event-libris-api` audience. The services verify tokens themselves
-as well as at the Gateway, so calling a service port directly does not bypass
-authorization. Configure the Keycloak realm to issue realm roles in
-`realm_access.roles`: `USER` can read Books and access only their own
-Borrowings; `ADMIN` can manage Books and Employees and access Borrowings for
-any Employee. Give ordinary users an `employeeId` access-token claim mapped to
-their Employee record. For a `USER`, Borrowing creation always uses that claim;
-the submitted `employeeId`, if present, must match. An `ADMIN` can provide an
-`employeeId` to create a borrowing on behalf of an Employee.
+### Main capabilities
 
-When running services without Compose, create the `event-libris` realm and
-`USER`/`ADMIN` realm roles;
-configure the login client's audience mapper to add `event-libris-api` to the
-access-token `aud` claim, and map the user's `employeeId` attribute into the
-access token. Set the three `KEYCLOAK_*` variables when using a non-default
-issuer or audience. No Keycloak credentials or signing keys belong in this
-repository. Live validation was verified with a temporary Keycloak realm:
-correctly signed tokens with the configured issuer and audience passed
-authentication, while a wrong issuer, wrong audience, or modified signature
-was rejected. The Compose stack imports the realm and applies the admin-only
-`employeeId` user-profile field automatically. Automated tests also use
-mock-decoded JWTs for isolated authorization coverage.
+- Manage Books and Employees with event-sourced commands and queryable read
+  models.
+- Route requests through a Gateway that discovers services with Eureka and
+  applies a Redis-backed rate limit.
+- Borrow and return books through an asynchronous Saga. It checks Employee
+  eligibility, reserves available Books, rejects invalid requests, and
+  compensates failed reservations.
+- Protect APIs with Keycloak-issued JWTs and `USER`/`ADMIN` roles. Users can
+  access only their own borrowing records and notifications.
+- Deliver in-app notifications for borrowing approval, rejection, and return.
 
-The distributed flow was smoke-tested with Axon Server, Book, Employee, and
-Borrowing running: an eligible employee borrowed an available book, attempts
-to borrow that same unavailable book and attempts by an ineligible employee
-were rejected, and returning the book restored its availability.
+### Technology at a glance
 
-## In-app borrowing notifications
+| Area | Technologies |
+|---|---|
+| Language and framework | Java 21, Spring Boot 3.5, Spring Cloud 2025 |
+| Event-driven domain | Axon Framework 4, Axon Server, CQRS, Event Sourcing, Saga |
+| Routing and discovery | Spring Cloud Gateway, Netflix Eureka |
+| Identity and API security | Keycloak, Spring Security OAuth2 Resource Server, JWT |
+| Supporting infrastructure | Redis, H2, Docker Compose |
+| Build and tests | Maven Wrapper, JUnit, Spring Boot Test |
 
-The Borrowing service records an in-app notification when a borrowing is
-approved, rejected, or returned. `GET /api/v1/notifications` returns the
-authenticated employee's inbox, newest first; `PATCH /api/v1/notifications/{notificationId}/read`
-marks one of that employee's notifications as read. Both endpoints are available through the Gateway and
-require a `USER` or `ADMIN` token with an `employeeId` claim. Requests for
-another employee's notification return 404. Notification IDs are stable per
-borrowing and event type, so event replay does not create duplicates. Like the
-Borrowing read model, inbox data uses the configured Borrowing datasource and
-the default in-memory H2 database is temporary.
+The main borrowing flow is:
 
-## Local Compose stack
+1. A user submits a borrowing request through the Gateway.
+2. The Borrowing service checks employee eligibility and asks the Book service
+   to reserve the book.
+3. The Saga records `BORROWED` when both steps succeed, or `REJECTED` with a
+   reason when they do not. If completion fails after reservation, it releases
+   the book as compensation.
+4. Returning a book releases it and eventually changes the borrowing status to
+   `RETURNED`.
+5. Borrowing events create owner-scoped notifications in the Borrowing inbox.
 
-Docker Compose starts the services and infrastructure needed for the
-implemented flows:
+These steps are asynchronous across services. A successful `POST` response
+means the request was accepted, not that the Saga has finished; poll the
+borrowing detail endpoint for its final status.
 
-| Component | Host port(s) | Purpose |
-|---|---:|---|
-| API Gateway | 8080 | Public API routes and rate limiting |
-| Keycloak | 8081 | Realm, users, roles, and JWT issuance |
-| Book service | 9001 | Book API |
-| Employee service | 9002 | Employee API |
-| Borrowing service | 9003 | Borrowing and notification APIs |
-| Discovery (Eureka) | 18761 | Service registration |
-| Axon Server | 18024 HTTP, 18124 gRPC | Event store and message routing |
-| Redis | 6380 | Gateway rate-limit buckets |
+## Repository layout
 
-The three domain services use file-backed H2 databases in named Docker volumes.
-Axon Server runs in standalone mode and initializes the `default` context used
-by the services. Kafka and a separate database server are not required for the
-current scope.
+```text
+api-gateway/       Gateway routes, security, and routing tests
+bookservice/       Book commands, events, projections, API, and tests
+borrowingservice/  Borrowing and return Sagas, inbox, API, and tests
+commonservice/     Shared messages and common error handling
+discoveryserver/   Eureka server
+employeeservice/   Employee commands, events, projections, API, and tests
+keycloak/          Realm import and user-profile configuration
+Dockerfile         Builds an individual service image
+docker-compose.yml Local development stack
+IMPLEMENTATION_PLAN.md
+                   Development phases and verification history
+```
 
-Copy `.env.example` to `.env`, replace the Keycloak admin password with a
-strong local value, then run these commands from the repository root:
+Each service is a separate Maven project; there is no root Maven aggregator.
+
+## Run locally with Docker Compose
+
+### Prerequisites
+
+- Docker Desktop with Docker Compose
+- Available ports: `8080`, `8081`, `9001`-`9003`, `6380`, `18124`,
+  `18024`, and `18761`
+
+From the repository root, create a local environment file and replace the
+example Keycloak administrator password with a strong local password:
 
 ```powershell
 Copy-Item .env.example .env
+notepad .env
 docker compose --env-file .env config --quiet
 docker compose --env-file .env up --build -d
 docker compose --env-file .env ps
-docker compose --env-file .env logs -f
 ```
 
-The realm is imported at startup, and a one-shot initializer configures the
-`employeeId` profile attribute. Wait until the services report healthy before
-using the APIs. Stop the stack with:
+Wait for the services to report healthy before sending requests. Follow startup
+logs with `docker compose --env-file .env logs -f`; press Ctrl+C to stop
+following logs without stopping the services.
+
+| Component | Address | Purpose |
+|---|---|---|
+| API Gateway | `http://localhost:8080` | Use this address for the application APIs |
+| Keycloak | `http://localhost:8081` | Identity provider and admin console |
+| Book service | `http://localhost:9001` | Book API; protected when called directly |
+| Employee service | `http://localhost:9002` | Employee API; protected when called directly |
+| Borrowing service | `http://localhost:9003` | Borrowing and notification APIs; protected directly |
+| Eureka | `http://localhost:18761` | Service registry dashboard |
+| Axon Server | `http://localhost:18024` | Event store and Axon administration |
+| Redis | `localhost:6380` | Gateway rate-limiter storage |
+
+Compose imports the `event-libris` Keycloak realm and configures the
+`employeeId` user-profile field automatically. The realm defines `USER` and
+`ADMIN` roles and the `event-libris-api` token audience. It does not include
+pre-created application users or a front-end. Create users and assign their
+realm roles in Keycloak; a `USER` must have an `employeeId` attribute matching
+an existing Employee. The Keycloak administrator account is for managing
+Keycloak, not automatically an Event-Libris `ADMIN` API account.
+
+For a first API smoke test, create a local-only Keycloak client that can issue
+tokens for terminal testing, and configure its access tokens to include the
+`event-libris-api` audience and the `employeeId` user attribute. Create an
+application user and assign it the `ADMIN` realm role to create Books and
+Employees. New Employees start with `isDisciplined: false`; update the Employee
+to `true` before borrowing. Then create a `USER` account, assign the `USER`
+role, and set its `employeeId` attribute to the Employee ID. Do not enable
+password-based token grants for production clients.
+
+All API requests need an access token issued for the `event-libris` realm with
+the `event-libris-api` audience. The Gateway and each domain service validate
+the token. `USER` can read Books and access only their own Borrowings and
+notifications. `ADMIN` can manage Books and Employees and access Borrowings
+for any Employee. To call the API from a terminal, provide a token obtained
+through an OIDC client configured for your application:
+
+```powershell
+$headers = @{ Authorization = "Bearer <access-token>" }
+Invoke-RestMethod -Headers $headers -Uri "http://localhost:8080/api/v1/books"
+```
+
+The Gateway rate-limits API routes to 10 requests/second with a burst of 20
+requests per client IP; excess requests receive HTTP 429. When running behind
+a reverse proxy, configure the Gateway so its remote address represents the
+intended client before relying on per-client limits.
+
+Stop the stack with:
 
 ```powershell
 docker compose --env-file .env down
 ```
 
-`down` retains named data volumes. To intentionally reset the local environment
-and delete persisted Keycloak, Axon, and H2 data, run:
+This keeps named volumes. To intentionally delete the local Keycloak, Axon,
+and H2 data as well, run `docker compose --env-file .env down --volumes`.
+Keep `.env` local; it is ignored by Git. Kafka, email delivery, and a separate
+database server are not part of the current implementation.
 
-```powershell
-docker compose --env-file .env down --volumes
+## API overview
+
+All paths below are served through the Gateway at `http://localhost:8080`.
+Requests require a valid access token; the role column describes the required
+application role.
+
+| Method | Path | Role | What it does |
+|---|---|---|---|
+| `GET` | `/api/v1/books` | `USER` or `ADMIN` | List books |
+| `GET` | `/api/v1/books/{bookId}` | `USER` or `ADMIN` | Get a book |
+| `POST` | `/api/v1/books` | `ADMIN` | Create a book |
+| `PUT` | `/api/v1/books/{bookId}` | `ADMIN` | Update a book |
+| `DELETE` | `/api/v1/books/{bookId}` | `ADMIN` | Delete a book |
+| `GET` | `/api/v1/employees` | `ADMIN` | List employees |
+| `GET` | `/api/v1/employees/{employeeId}` | `ADMIN` | Get an employee |
+| `POST` | `/api/v1/employees` | `ADMIN` | Create an employee |
+| `PUT` | `/api/v1/employees/{employeeId}` | `ADMIN` | Update an employee |
+| `DELETE` | `/api/v1/employees/{employeeId}` | `ADMIN` | Delete an employee |
+| `GET` | `/api/v1/borrowings` | `USER` or `ADMIN` | List own borrowings, or all as `ADMIN` |
+| `GET` | `/api/v1/borrowings/{borrowingId}` | `USER` or `ADMIN` | Get an owned borrowing, or any as `ADMIN` |
+| `POST` | `/api/v1/borrowings` | `USER` or `ADMIN` | Submit a borrowing request |
+| `POST` | `/api/v1/borrowings/{borrowingId}/return` | `USER` or `ADMIN` | Request a book return |
+| `GET` | `/api/v1/notifications` | `USER` or `ADMIN` | Read the caller's notification inbox |
+| `PATCH` | `/api/v1/notifications/{notificationId}/read` | `USER` or `ADMIN` | Mark an owned notification as read |
+
+### Example request bodies
+
+Create a book:
+
+```json
+{
+  "name": "The Hobbit",
+  "author": "J. R. R. Tolkien"
+}
 ```
 
-`.env` is ignored by Git; keep real credentials there and do not commit them.
+Create an employee. New employees start as ineligible to borrow:
 
-PowerShell example:
-
-```powershell
-$env:AXON_SERVER_SERVERS = "localhost:8124"
-$env:EUREKA_SERVER_URL = "http://localhost:8761/eureka/"
-$env:BOOK_SERVER_PORT = "9001"
+```json
+{
+  "firstName": "Sam",
+  "lastName": "Reader",
+  "kin": "example"
+}
 ```
+
+Set employee details and borrowing eligibility with the Employee update
+endpoint:
+
+```json
+{
+  "firstName": "Sam",
+  "lastName": "Reader",
+  "kin": "example",
+  "isDisciplined": true
+}
+```
+
+Borrow a book as a `USER`; the employee ID comes from the signed token:
+
+```json
+{
+  "bookId": "<book-id>"
+}
+```
+
+An `ADMIN` must also include `"employeeId": "<employee-id>"` when submitting
+a borrowing on behalf of an employee. The API responds with HTTP 202 and a
+borrowing ID. Use `GET /api/v1/borrowings/{borrowingId}` to follow its status:
+`PENDING`, `BORROWED`, `REJECTED`, `RETURN_PENDING`, or `RETURNED`.
+
+The notification inbox includes borrowing approval, rejection, and return
+events. Notification IDs are stable per borrowing and event type, so replayed
+events do not create duplicate inbox entries. A notification belonging to
+another employee is hidden and returns HTTP 404.
+
+## Configuration notes
+
+The Compose stack uses persistent, file-backed H2 databases in named volumes.
+When running services outside Compose, Book, Employee, and Borrowing default to
+separate in-memory H2 databases, so their read-model data is temporary. For a
+different database, set the service's datasource environment variables and add
+the matching JDBC driver.
+
+Common settings are configurable through environment variables:
+
+| Variable | Default | Used for |
+|---|---|---|
+| `BOOK_SERVER_PORT` / `EMPLOYEE_SERVER_PORT` / `BORROWING_SERVER_PORT` | `9001` / `9002` / `9003` | Domain service ports |
+| `API_GATEWAY_PORT` / `DISCOVERY_SERVER_PORT` | `8080` / `8761` | Gateway and Eureka ports |
+| `EUREKA_SERVER_URL` | `http://localhost:8761/eureka/` | Service registration and discovery |
+| `AXON_SERVER_SERVERS` | `localhost:8124` | Axon Server gRPC address |
+| `KEYCLOAK_ISSUER_URI` | `http://localhost:8081/realms/event-libris` | JWT issuer validation |
+| `KEYCLOAK_JWK_SET_URI` | `http://localhost:8081/realms/event-libris/protocol/openid-connect/certs` | JWT signature verification |
+| `KEYCLOAK_API_AUDIENCE` | `event-libris-api` | Required access-token audience |
+| `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Gateway rate limiter |
+
+Service-specific datasource, JPA, and H2-console variables are documented in
+the service `application.properties` files. H2 consoles are for local
+development only; disable them and use deployment-managed credentials outside
+local development.
 
 ## Build and tests
 
-Each service is an independent Maven project. Install Common before testing the
-services that depend on it:
+Install `commonservice` first because the other services depend on it. Run
+these commands from the repository root in PowerShell; use a Java 21 JDK:
 
 ```powershell
-cd commonservice
+Push-Location commonservice
 .\mvnw.cmd clean install
-cd ..\bookservice
-.\mvnw.cmd clean test
-cd ..\employeeservice
-.\mvnw.cmd clean test
-cd ..\discoveryserver
-.\mvnw.cmd clean test
-cd ..\api-gateway
-.\mvnw.cmd clean test
-cd ..\borrowingservice
-.\mvnw.cmd clean test
+if ($LASTEXITCODE -ne 0) { Pop-Location; throw "commonservice install failed" }
+Pop-Location
+
+foreach ($service in @("bookservice", "employeeservice", "discoveryserver", "api-gateway", "borrowingservice")) {
+    Push-Location $service
+    .\mvnw.cmd clean test
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "$service tests failed" }
+    Pop-Location
+}
 ```
 
-Book and Employee API integration tests exercise HTTP routing, validation,
-command mapping, and not-found responses with Axon gateways mocked; aggregate
-and projection tests cover domain behavior separately. Live event-store
-integration requires a running Axon Server. Gateway routing tests use a local
-stub backend and mock Redis rate-limit decisions, so they do not require
-Eureka or Redis. Security tests use mock-decoded JWTs to verify role checks,
-Borrowing ownership, and authorization-header forwarding. Live signature,
-issuer, and audience validation was checked with a temporary Keycloak realm;
-the Compose Keycloak realm and user profile are provisioned as described above.
-Borrowing and notification event delivery require Axon Server, Book, and
-Employee services; the public borrowing API reports acceptance before the
-distributed Saga reaches its final state. The Compose setup and end-to-end
-smoke checks are documented above.
+Book and Employee API tests use mocked Axon gateways; unit tests cover
+aggregates and projections separately. Gateway routing tests use a local stub
+backend. Live borrowing and notification flows require the Compose
+infrastructure and all domain services to be healthy. The current automated
+test suites do not replace end-to-end checks against a running stack.

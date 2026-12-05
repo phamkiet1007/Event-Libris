@@ -460,6 +460,12 @@ match the implementation.
   and direct-service authorization all passed. Removed only the isolated test
   project's containers and volumes afterward; the existing named volumes and
   unrelated Redis container were preserved.
+- Reorganized the root README around the system architecture, service
+  responsibilities, borrowing flow, Compose quick start, Keycloak setup,
+  complete API route/role reference, example payloads, and reliable PowerShell
+  test commands to make first-time project onboarding clearer. Added an
+  original Mermaid architecture diagram, concise capability highlights, and
+  a technology summary.
 
 ## 5. Capability map
 
