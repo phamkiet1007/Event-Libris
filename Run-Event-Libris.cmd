@@ -16,7 +16,7 @@ if not "%~1"=="" (
 )
 
 if not exist ".env" (
-    powershell.exe -NoLogo -NoProfile -Command "$ErrorActionPreference = 'Stop'; function Secret { $bytes = New-Object byte[] 32; $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }; ([Convert]::ToBase64String($bytes)).TrimEnd('=').Replace('+','-').Replace('/','_') }; $config = Get-Content -LiteralPath '.env.example' -Raw; $config = $config.Replace('replace-with-a-strong-local-password',(Secret)).Replace('replace-with-a-strong-local-database-password',(Secret)).Replace('NOTIFICATION_LOOKUP_TOKEN=',('NOTIFICATION_LOOKUP_TOKEN=' + (Secret))).Replace('API_DOCS_ENABLED=false','API_DOCS_ENABLED=true'); New-Item -Path '.env' -ItemType File -Value $config | Out-Null"
+    powershell.exe -NoLogo -NoProfile -Command "$ErrorActionPreference = 'Stop'; function Secret { $bytes = New-Object byte[] 32; $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }; ([Convert]::ToBase64String($bytes)).TrimEnd('=').Replace('+','-').Replace('/','_') }; $config = Get-Content -LiteralPath 'docker/.env.example' -Raw; $config = $config.Replace('replace-with-a-strong-local-password',(Secret)).Replace('replace-with-a-strong-local-database-password',(Secret)).Replace('NOTIFICATION_LOOKUP_TOKEN=',('NOTIFICATION_LOOKUP_TOKEN=' + (Secret))).Replace('API_DOCS_ENABLED=false','API_DOCS_ENABLED=true'); New-Item -Path '.env' -ItemType File -Value $config | Out-Null"
     if errorlevel 1 goto failed
     echo Created .env with local credentials and enabled Swagger UI.
 )

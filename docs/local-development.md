@@ -6,32 +6,7 @@
 
 ### System diagram
 
-```mermaid
-flowchart TD
-    Keycloak["Keycloak"] -->|Issues JWT| Client["API client"]
-    Client -->|Bearer token| Gateway["API Gateway"]
-    Gateway -.->|Service discovery| Eureka["Eureka"]
-    Gateway -->|Rate limits| Redis[(Redis)]
-
-    Gateway --> Book["Book service"]
-    Gateway --> Employee["Employee service"]
-    Gateway --> Borrowing["Borrowing service"]
-    Gateway --> Profile["User Profile service"]
-
-    Book <--> Axon["Axon Server"]
-    Employee <--> Axon
-    Borrowing <--> Axon
-    Book --> ReadModels[("Separate H2 read models")]
-    Employee --> ReadModels
-    Borrowing -->|Includes inbox| ReadModels
-
-    Borrowing -->|Approval and return events| Kafka["Apache Kafka"]
-    Kafka --> Worker["Email worker"]
-    Worker -->|Find opted-in recipient| Profile
-    Profile -->|Profiles and consent| Postgres[(PostgreSQL)]
-    Worker -->|Record delivery outcomes| Postgres
-    Worker -->|SMTP| Mail["Mailpit locally or SMTP relay"]
-```
+[View the system diagram in the README](../README.md#system-diagram).
 
 The Gateway and the four APIs validate JWTs using Keycloak signing keys.
 The APIs register with Eureka. Axon Server stores domain events and routes
@@ -106,8 +81,9 @@ borrowing detail endpoint for its final status.
 On Windows, start Docker Desktop and double-click `Run-Event-Libris.cmd`.
 The launcher creates `.env` with random local credentials and enables
 Swagger UI on the first run. It reuses an existing `.env`, starts the
-email profile, and waits for Compose readiness. For a manually prepared
-`.env`, set the Keycloak and PostgreSQL passwords and
+email profile, and waits for Compose readiness. To prepare the configuration
+manually, copy `docker/.env.example` to `.env` at the repository root,
+then set the Keycloak and PostgreSQL passwords and
 `NOTIFICATION_LOOKUP_TOKEN` before running the launcher.
 
 From PowerShell, use the same launcher to start, inspect, or stop the stack:
@@ -426,7 +402,7 @@ Common settings are configurable through environment variables:
 |---|---|---|
 | `BOOK_SERVER_PORT` / `EMPLOYEE_SERVER_PORT` / `BORROWING_SERVER_PORT` | `9001` / `9002` / `9003` | Domain service ports |
 | `USER_SERVER_PORT` / `USER_DATASOURCE_URL` | `9004` / H2 in-memory by default | User Service port and database |
-| `USER_DB_NAME` / `USER_DB_USER` / `USER_DB_PASSWORD` | Values in `.env.example` | Local Compose PostgreSQL database |
+| `USER_DB_NAME` / `USER_DB_USER` / `USER_DB_PASSWORD` | Values in `docker/.env.example` | Local Compose PostgreSQL database |
 | `USER_HOST_PORT` / `USER_DB_HOST_PORT` | `9004` / `5433` | User Service and local PostgreSQL host ports |
 | `API_GATEWAY_PORT` / `DISCOVERY_SERVER_PORT` | `8080` / `8761` | Gateway and Eureka ports |
 | `EUREKA_SERVER_URL` | `http://localhost:8761/eureka/` | Service registration and discovery |

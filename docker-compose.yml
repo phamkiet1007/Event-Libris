@@ -84,7 +84,7 @@ services:
     image: quay.io/keycloak/keycloak:26.3.3
     command: ["start-dev", "--import-realm"]
     environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?Copy .env.example to .env and set KEYCLOAK_ADMIN_USER}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?Copy docker/.env.example to .env and set KEYCLOAK_ADMIN_USER}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env}
       KC_HOSTNAME: http://localhost:8081
       KC_HTTP_ENABLED: "true"
@@ -134,6 +134,7 @@ services:
   discoveryserver:
     build:
       context: .
+      dockerfile: docker/Dockerfile
       args:
         SERVICE: discoveryserver
     ports:
@@ -150,6 +151,7 @@ services:
   bookservice:
     build:
       context: .
+      dockerfile: docker/Dockerfile
       args:
         SERVICE: bookservice
     ports:
@@ -186,6 +188,7 @@ services:
   employeeservice:
     build:
       context: .
+      dockerfile: docker/Dockerfile
       args:
         SERVICE: employeeservice
     ports:
@@ -222,6 +225,7 @@ services:
   borrowingservice:
     build:
       context: .
+      dockerfile: docker/Dockerfile
       args:
         SERVICE: borrowingservice
     ports:
@@ -260,6 +264,7 @@ services:
   userservice:
     build:
       context: .
+      dockerfile: docker/Dockerfile
       args:
         SERVICE: userservice
     ports:
@@ -301,6 +306,7 @@ services:
     profiles: ["email"]
     build:
       context: .
+      dockerfile: docker/Dockerfile
       args:
         SERVICE: notificationworker
     environment:
@@ -334,6 +340,7 @@ services:
   api-gateway:
     build:
       context: .
+      dockerfile: docker/Dockerfile
       args:
         SERVICE: api-gateway
     ports:

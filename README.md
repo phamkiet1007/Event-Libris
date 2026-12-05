@@ -17,6 +17,35 @@ borrowing and returns, and provides an in-app inbox and opt-in email
 notifications. Keycloak handles login and roles, and Kafka carries borrowing
 events to the email worker.
 
+## System diagram
+
+```mermaid
+flowchart TD
+    Keycloak["Keycloak"] -->|Issues JWT| Client["API client"]
+    Client -->|Bearer token| Gateway["API Gateway"]
+    Gateway -.->|Service discovery| Eureka["Eureka"]
+    Gateway -->|Rate limits| Redis[(Redis)]
+
+    Gateway --> Book["Book service"]
+    Gateway --> Employee["Employee service"]
+    Gateway --> Borrowing["Borrowing service"]
+    Gateway --> Profile["User Profile service"]
+
+    Book <--> Axon["Axon Server"]
+    Employee <--> Axon
+    Borrowing <--> Axon
+    Book --> ReadModels[("Separate H2 read models")]
+    Employee --> ReadModels
+    Borrowing -->|Includes inbox| ReadModels
+
+    Borrowing -->|Approval and return events| Kafka["Apache Kafka"]
+    Kafka --> Worker["Email worker"]
+    Worker -->|Find opted-in recipient| Profile
+    Profile -->|Profiles and consent| Postgres[(PostgreSQL)]
+    Worker -->|Record delivery outcomes| Postgres
+    Worker -->|SMTP| Mail["Mailpit locally or SMTP relay"]
+```
+
 ## Project structure
 
 ```text
@@ -30,6 +59,7 @@ Event-Libris/
 ├── notificationworker/   Kafka consumer, email templates, and delivery tracking
 ├── commonservice/        Shared Axon messages and API error handling
 ├── keycloak/             Realm import and user-profile configuration
+├── docker/               Service image build files and Compose environment template
 ├── k8s/                  Local Kubernetes manifests and image import script
 ├── docs/                 Development guide and implementation plan
 ├── kustomization.yaml    Kubernetes deployment entry point
@@ -70,5 +100,5 @@ in `.env` and rerun the launcher. [Create accounts and test the APIs](docs/local
 - [Deploy locally on Kubernetes with k3d](docs/local-development.md#run-locally-on-kubernetes)
 - [API routes and request examples](docs/local-development.md#api-overview)
 - [Build and test all modules](docs/local-development.md#build-and-tests)
-- [System diagram](docs/local-development.md#system-diagram) and [development guide](docs/local-development.md)
+- [Development guide](docs/local-development.md)
 - [Implementation plan and verification history](docs/implementation-plan.md)
