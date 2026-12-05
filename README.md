@@ -4,7 +4,8 @@ Event-Libris is a Java 21 learning project that implements a library system
 with Spring Boot microservices, CQRS/Event Sourcing, and an asynchronous
 borrowing Saga. Users can browse books, borrow an available book, follow the
 borrowing status, and receive in-app notifications when a borrowing is
-approved, rejected, or returned.
+approved, rejected, or returned. Users can also opt in to email for borrowing
+approval and return.
 
 ## How the system fits together
 
@@ -67,18 +68,27 @@ flowchart LR
 - Store application profile details separately from Keycloak identity.
   Keycloak remains responsible for login, credentials, and realm roles.
 - Deliver in-app notifications for borrowing approval, rejection, and return.
+- Publish approval and return events to Kafka and deliver opted-in email
+  through a separate consumer.
 
 ### Technology at a glance
 
 | Area | Technologies |
 |---|---|
-| Language and framework | Java 21, Spring Boot 3.5, Spring Cloud 2025 |
-| Event-driven domain | Axon Framework 4, Axon Server, CQRS, Event Sourcing, Saga |
+| Language and framework | Java 21, Spring Boot 3.5.16, Spring Cloud 2025.0.3 |
+| Event-driven domain | Axon Framework 4.13.2, Axon Server 2025.1.5, CQRS, Event Sourcing, Saga |
 | Routing and discovery | Spring Cloud Gateway, Netflix Eureka |
 | Identity and API security | Keycloak, Spring Security OAuth2 Resource Server, JWT |
-| Persistence and infrastructure | H2, PostgreSQL, Flyway, Redis, Docker Compose |
+| API documentation | SpringDoc OpenAPI 2.8.17, Swagger UI |
+| Persistence | H2, PostgreSQL, Flyway, Redis |
+| Local deployment | Docker Compose, k3s via k3d, Kustomize |
 | Email integration | Spring Kafka, Spring Mail, FreeMarker, Mailpit |
-| Build and tests | Maven Wrapper, JUnit, Spring Boot Test |
+| Build and tests | Maven, JUnit, Spring Boot Test, embedded Kafka |
+
+Spring Cloud 2025.0 supports Spring Boot 3.5. Open-source support for the
+2025.0 release train ended on June 30, 2026. The pinned versions are the
+local regression baseline. [Spring Cloud compatibility](https://spring.io/projects/spring-cloud/) ·
+[Spring Cloud 2025.0.3 release notes](https://spring.io/blog/2026/06/11/spring-cloud-2025-0-3-aka-northfields-has-been-released/)
 
 The main borrowing flow is:
 
@@ -91,6 +101,8 @@ The main borrowing flow is:
 4. Returning a book releases it and eventually changes the borrowing status to
    `RETURNED`.
 5. Borrowing events create owner-scoped notifications in the Borrowing inbox.
+   A separate Axon tracking processor publishes approvals and returns to Kafka
+   for the email worker.
 
 These steps are asynchronous across services. A successful `POST` response
 means the request was accepted, not that the Saga has finished; poll the
@@ -108,6 +120,8 @@ commonservice/     Shared messages and common error handling
 discoveryserver/   Eureka server
 employeeservice/   Employee commands, events, projections, API, and tests
 keycloak/          Realm import and user-profile configuration
+k8s/               Local Kubernetes resources, settings, and image import
+kustomization.yaml Kubernetes deployment entry point
 Dockerfile         Builds an individual service image
 docker-compose.yml Local development stack
 IMPLEMENTATION_PLAN.md
@@ -360,10 +374,10 @@ application role.
 The User Service keys profiles by the validated token's `sub` claim. The
 `employeeId` returned in the profile is taken from the signed token, not from
 the request body; it assumes the Keycloak user attribute is configured
-correctly and does not independently query Employee. Profile email is
-application data, is not verified by this API, and must not be used for
-authentication or email delivery until verification is implemented. Keycloak
-remains the source of login credentials and roles.
+correctly. Keycloak remains the source of login credentials and roles.
+The profile email can receive borrowing notifications once it matches the
+verified Keycloak email and the user enables email delivery.
+[Email notifications](#email-notifications)
 
 Create or update the current user's profile:
 
@@ -427,12 +441,13 @@ another employee is hidden and returns HTTP 404.
 
 ## Configuration notes
 
-The Compose stack uses persistent, file-backed H2 databases in named volumes
-and a persistent PostgreSQL volume for user profiles. When running services
-outside Compose, Book, Employee, Borrowing, and User default to separate
-in-memory H2 databases, so their data is temporary. The User Service applies
-its Flyway migration on startup. For a different database, set the service's
-datasource environment variables and add the matching JDBC driver and
+Compose and Kubernetes use file-backed H2 read models for Book, Employee,
+and Borrowing. Each read model runs with a single service replica and its own
+volume. PostgreSQL holds the User Service profiles and the worker's delivery
+ledger. Flyway applies migrations when these services start. When started
+directly with their default settings, Book, Employee, Borrowing, and User
+use separate in-memory H2 databases. For a different database, set the
+service's datasource variables and add the matching JDBC driver and
 migration support.
 
 The PostgreSQL volume is separate from any prior MySQL data volume. Switching
@@ -455,6 +470,8 @@ Common settings are configurable through environment variables:
 | `KEYCLOAK_JWK_SET_URI` | `http://localhost:8081/realms/event-libris/protocol/openid-connect/certs` | JWT signature verification |
 | `KEYCLOAK_API_AUDIENCE` | `event-libris-api` | Required access-token audience |
 | `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Gateway rate limiter |
+| `API_DOCS_ENABLED` | `false` | Local Swagger UI and OpenAPI access |
+| `NOTIFICATION_LOOKUP_TOKEN` | Empty | Shared secret for the worker's internal recipient lookup |
 
 Service-specific datasource, JPA, and H2-console variables are documented in
 the service `application.properties` files. H2 consoles are for local
@@ -463,35 +480,35 @@ local development.
 
 ## Build and tests
 
-Install `commonservice` first because the other services depend on it. Run
-these commands from the repository root in PowerShell; use a Java 21 JDK:
+From the repository root in PowerShell, use a Java 21 JDK and Maven
+(the container build uses Maven 3.9.11). Install `commonservice` first so
+the domain services can resolve the shared library.
 
 ```powershell
-Push-Location commonservice
-.\mvnw.cmd clean install
-if ($LASTEXITCODE -ne 0) { Pop-Location; throw "commonservice install failed" }
-Pop-Location
+mvn -B -ntp -f commonservice/pom.xml clean install
+if ($LASTEXITCODE -ne 0) { throw "commonservice install failed" }
 
-foreach ($service in @("bookservice", "employeeservice", "discoveryserver", "api-gateway", "borrowingservice", "userservice")) {
-    Push-Location $service
-    .\mvnw.cmd clean test
-    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "$service tests failed" }
-    Pop-Location
+foreach ($service in @("bookservice", "employeeservice", "borrowingservice", "userservice", "api-gateway", "discoveryserver", "notificationworker")) {
+    mvn -B -ntp -f "$service/pom.xml" clean test
+    if ($LASTEXITCODE -ne 0) { throw "$service tests failed" }
 }
 ```
 
 Book and Employee API tests use mocked Axon gateways; User Service API tests
 use an isolated H2 database and test JWT authentication. Unit tests cover
-aggregates and projections separately. Gateway routing tests use a local stub
-backend. Live borrowing and notification flows require the Compose
-infrastructure and all domain services to be healthy. The current automated
-test suites do not replace end-to-end checks against a running stack.
+aggregates, Sagas, and projections separately. Gateway routing tests use a
+local stub backend. Borrowing and email integration tests use embedded Kafka
+to cover publishing recovery, replay, SMTP retries, and dead-letter outcomes.
+Run live borrowing, return, and notification checks with the Compose email
+profile or the Kubernetes deployment. [Verification history](IMPLEMENTATION_PLAN.md)
 
 ## Local API documentation
 
 Set `API_DOCS_ENABLED=true` in your local Compose `.env` and apply the
-configuration with `docker compose --env-file .env up --build -d`. For
-services launched outside Compose, set the variable in each service process.
+configuration with the launcher or the Compose command for your active
+profile. For Kubernetes, set it in `k8s/settings.env` and apply with
+`kubectl apply -k .`. For standalone services, set the variable in each
+process.
 
 | API | Swagger UI | OpenAPI JSON through the Gateway |
 | --- | --- | --- |

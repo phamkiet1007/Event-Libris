@@ -288,21 +288,54 @@ scope with healthy services, safe configuration, and verified core flows.
 
 ### Phase 7 - Final regression and documentation
 
-**Status:** Pending
+**Status:** Completed
 
-- [ ] Run affected Maven test suites, then the full service test set.
-- [ ] Validate Compose configuration and build/start the approved local stack.
-- [ ] Run integration checks for Axon Saga behavior, Kafka delivery, email
+- [x] Run affected Maven test suites, then the full service test set.
+- [x] Validate Compose configuration and build/start the approved local stack.
+- [x] Run integration checks for Axon Saga behavior, Kafka delivery, email
       outcomes, authorization, and any Kubernetes deployment in scope.
-- [ ] Review dependency versions for compatibility with the repository's
+- [x] Review dependency versions for compatibility with the repository's
       Spring Boot/Spring Cloud release train.
-- [ ] Update README architecture, service inventory, setup, ports, API docs,
+- [x] Update README architecture, service inventory, setup, ports, API docs,
       secrets/configuration, and known limitations.
-- [ ] Review the final diff for unrelated files, generated output, and secrets;
+- [x] Review the final diff for unrelated files, generated output, and secrets;
       record actual test results and unresolved blockers below.
 
 **Exit criteria:** documentation matches the implemented system and all
 verification results and limitations are accurately recorded.
+
+**Verification (2026-12-06):**
+
+- Ran Maven 3.9.11 on Java 21 against all eight Maven projects in a temporary
+  container. All 99 tests passed with zero failures, errors, or skips.
+  Counts were Common 3, Book 21, Employee 16, Borrowing 43, User 4, Gateway 10,
+  Discovery 1, and Notification Worker 1. The integration suites exercised
+  Kafka publish recovery, replay and deduplication, SMTP retry and rejection,
+  and dead-letter routing.
+- Validated the canonical `event-libris-local` Compose configuration and
+  rebuilt and started it with `Run-Event-Libris.cmd`. All 14 long-running
+  services became healthy and the Keycloak setup job exited with code 0.
+  Verified Swagger UI and the four generated specifications both directly
+  and through the Gateway.
+- On Compose and Kubernetes, verified 401 for missing, invalid, and
+  wrong-audience tokens, and 403 for a USER accessing the admin Employee API.
+  Verified an opted-in user's borrow and return through the Gateway, both
+  inbox entries, both Kafka v1 messages, and both Mailpit templates.
+  PostgreSQL recorded both Compose deliveries as `SENT`.
+- Kubernetes accepted a server-side dry run. Imported the freshly built
+  application images and rolled out all seven application Deployments.
+  Confirmed all 14 Deployments available, both setup Jobs complete, and the
+  Gateway's disabled documentation route protected by default.
+- Confirmed compatibility of Spring Boot 3.5.16 and Spring Cloud 2025.0.3
+  against the supported version matrix. SpringDoc 2.8.17 and Axon 4.13.2
+  match the Spring Boot generation. Spring Cloud 2025.0 open-source support
+  ended on June 30, 2026. The README records the pinned local baseline.
+  [Spring Cloud compatibility](https://spring.io/projects/spring-cloud/) ·
+  [Spring Cloud 2025.0.3 release notes](https://spring.io/blog/2026/06/11/spring-cloud-2025-0-3-aka-northfields-has-been-released/) ·
+  [SpringDoc compatibility](https://springdoc.org/v2/faq.html) ·
+  [Axon compatibility](https://docs.axoniq.io/axon-framework-reference/4.13/spring-boot-integration/)
+- Reviewed the diff for generated output, IDE files, and credentials. Stopped
+  the Compose stack after testing and retained its containers and volumes.
 
 ## 5. Progress summary
 
@@ -315,7 +348,7 @@ verification results and limitations are accurately recorded.
 | 4 - Kafka event integration | Completed | Phase 0. Publisher, topics, replay identity, and outage recovery verified. |
 | 5 - Email notification service | Completed | Opt-in SMTP delivery, durable deduplication, and dead letters verified. |
 | 6 - Kubernetes deployment | Completed | Local k3s deployment, JWT routing, borrowing and return, and email delivery verified. |
-| 7 - Final regression and documentation | Pending | Implemented phases |
+| 7 - Final regression and documentation | Completed | 99 tests passed and Compose/Kubernetes end-to-end flows verified. |
 
 ## 6. Decisions and constraints
 
@@ -339,5 +372,5 @@ verification results and limitations are accurately recorded.
 - Update phase status and progress notes with actual commands/results,
   material decisions, and blockers. Keep unresolved decisions and unverified
   work unchecked.
-- Preserve existing local work and do not create commits unless explicitly
-  requested.
+- Preserve existing local work and follow phase delivery instructions in
+  `AGENTS.md`.
