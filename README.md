@@ -121,23 +121,52 @@ Each service is a separate Maven project; there is no root Maven aggregator.
 ### Prerequisites
 
 - Docker Desktop with Docker Compose
-- Available ports: `8080`, `8081`, `9001`-`9004`, `5433`, `6380`,
-  `18124`, `18024`, and `18761`
+- Available ports: `8025`, `8080`, `8081`, `9001`–`9004`, `9092`,
+  `5433`, `6380`, `18024`, `18124`, and `18761`
 
-From the repository root, create a local environment file and replace the
-example Keycloak and PostgreSQL passwords with strong local passwords:
+On Windows, start Docker Desktop and double-click `Run-Event-Libris.cmd`.
+The launcher creates `.env` with random local credentials and enables
+Swagger UI on the first run. It reuses an existing `.env`, starts the
+email profile, and waits for Compose readiness. For a manually prepared
+`.env`, set the Keycloak and PostgreSQL passwords and
+`NOTIFICATION_LOOKUP_TOKEN` before running the launcher.
+
+From PowerShell, use the same launcher to start, inspect, or stop the stack:
 
 ```powershell
-Copy-Item .env.example .env
-notepad .env
-docker compose --env-file .env config --quiet
-docker compose --env-file .env up --build -d
-docker compose --env-file .env ps
+.\Run-Event-Libris.cmd
+.\Run-Event-Libris.cmd status
+.\Run-Event-Libris.cmd stop
 ```
 
-Wait for the services to report healthy before sending requests. Follow startup
-logs with `docker compose --env-file .env logs -f`; press Ctrl+C to stop
-following logs without stopping the services.
+Compose groups the services under `event-libris-local` in Docker Desktop
+on every run. To start the same stack manually with an existing `.env`, use
+`docker compose --env-file .env --profile email up --build --wait`.
+Use `docker compose --env-file .env --profile email logs -f` to follow logs.
+
+### Reuse the local stack
+
+For day-to-day work, keep using the same `event-libris-local` Compose
+project when switching branches or models. Run `.\Run-Event-Libris.cmd
+status` to see what is already running. A healthy service can be reused
+while its code and configuration are current. The root repository
+instructions define when isolated test stacks are appropriate.
+[Docker workflow for coding agents](AGENTS.md#local-docker-workflow)
+
+| Task | What to start |
+|---|---|
+| Full demo, including email | `.\Run-Event-Libris.cmd` |
+| Application APIs and Kafka | `docker compose --env-file .env up --build --wait` |
+| Work on the Book API directly | `docker compose --env-file .env up --build --wait bookservice` |
+
+Compose starts the selected services and their declared dependencies.
+Use `--build` when the corresponding service code has changed. In the
+full stack, `keycloak-profile` is a setup job. `Exited (0)` means it
+completed successfully. The `email` profile adds `notificationworker`
+and `mailpit`. The worker uses PostgreSQL and the User Service to track
+delivery and find opted-in recipients. Mailpit captures email locally.
+The stack uses its own Axon Server and Redis, so the Windows Axon JAR and
+standalone Redis on port 6379 are optional for other projects.
 
 | Component | Address | Purpose |
 |---|---|---|
@@ -149,7 +178,9 @@ following logs without stopping the services.
 | User service | `http://localhost:9004` | Current user's profile API; protected directly |
 | User profile database | `localhost:5433` | PostgreSQL profile storage |
 | Eureka | `http://localhost:18761` | Service registry dashboard |
-| Axon Server | `http://localhost:18024` | Event store and Axon administration |
+| Axon Server | `http://localhost:18024` and `localhost:18124` (gRPC) | Event store and Axon administration |
+| Kafka | `localhost:9092` | Downstream event broker |
+| Mailpit | `http://localhost:8025` | Local email inbox |
 | Redis | `localhost:6380` | Gateway rate-limiter storage |
 
 Compose imports the `event-libris` Keycloak realm and configures the
@@ -186,17 +217,17 @@ requests per client IP; excess requests receive HTTP 429. When running behind
 a reverse proxy, configure the Gateway so its remote address represents the
 intended client before relying on per-client limits.
 
-Stop the stack with:
+The stack runs Axon Server `2025.1.5` in Docker. The domain services connect
+to `axonserver:8124` over the Compose network. The published ports
+`18024` and `18124` can coexist with a Windows JAR using `8024` and
+`8124`. Compose uses its own named volumes. An existing Windows CLI
+event store or older Compose project needs a separate data migration to
+populate this stack.
 
-```powershell
-docker compose --env-file .env down
-```
-
-This keeps named volumes. To intentionally delete the local Keycloak, Axon,
-H2, and PostgreSQL data as well, run
-`docker compose --env-file .env down --volumes`. Keep `.env` local; it is
-ignored by Git. Kafka and email delivery are not part of the current
-implementation.
+The launcher’s `stop` action preserves containers and data. To remove the
+current containers and network while preserving named volumes, run
+`docker compose --env-file .env --profile email down`. Keep `.env` local.
+It is ignored by Git and contains the credentials for the existing stack.
 
 ## API overview
 
