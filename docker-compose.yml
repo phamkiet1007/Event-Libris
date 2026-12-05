@@ -107,6 +107,7 @@ services:
     ports:
       - "${BOOK_HOST_PORT:-9001}:9001"
     environment:
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
       BOOK_SERVER_PORT: 9001
       BOOK_DATASOURCE_URL: jdbc:h2:file:/data/bookDB;DB_CLOSE_ON_EXIT=FALSE
       BOOK_H2_CONSOLE_ENABLED: "false"
@@ -142,6 +143,7 @@ services:
     ports:
       - "${EMPLOYEE_HOST_PORT:-9002}:9002"
     environment:
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
       EMPLOYEE_SERVER_PORT: 9002
       EMPLOYEE_DATASOURCE_URL: jdbc:h2:file:/data/employeeDB;DB_CLOSE_ON_EXIT=FALSE
       EMPLOYEE_H2_CONSOLE_ENABLED: "false"
@@ -177,6 +179,7 @@ services:
     ports:
       - "${BORROWING_HOST_PORT:-9003}:9003"
     environment:
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
       BORROWING_SERVER_PORT: 9003
       BORROWING_DATASOURCE_URL: jdbc:h2:file:/data/borrowingDB;DB_CLOSE_ON_EXIT=FALSE
       BORROWING_H2_CONSOLE_ENABLED: "false"
@@ -212,6 +215,7 @@ services:
     ports:
       - "${USER_HOST_PORT:-9004}:9004"
     environment:
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
       USER_SERVER_PORT: 9004
       USER_DATASOURCE_URL: jdbc:postgresql://userdb:5432/${USER_DB_NAME:-event_libris_users}
       USER_DATASOURCE_USERNAME: ${USER_DB_USER:-event_libris}
@@ -244,6 +248,7 @@ services:
     ports:
       - "${GATEWAY_HOST_PORT:-8080}:8080"
     environment:
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
       API_GATEWAY_PORT: 8080
       EUREKA_SERVER_URL: http://discoveryserver:8761/eureka/
       REDIS_HOST: redis

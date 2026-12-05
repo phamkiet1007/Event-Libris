@@ -344,3 +344,25 @@ aggregates and projections separately. Gateway routing tests use a local stub
 backend. Live borrowing and notification flows require the Compose
 infrastructure and all domain services to be healthy. The current automated
 test suites do not replace end-to-end checks against a running stack.
+
+## Local API documentation
+
+Set `API_DOCS_ENABLED=true` in your local Compose `.env` and apply the
+configuration with `docker compose --env-file .env up --build -d`. For
+services launched outside Compose, set the variable in each service process.
+
+| API | Swagger UI | OpenAPI JSON through the Gateway |
+| --- | --- | --- |
+| All documented APIs | http://localhost:8080/swagger-ui.html | Select an API from the menu |
+| Books | http://localhost:9001/swagger-ui.html | http://localhost:8080/openapi/books |
+| Employees | http://localhost:9002/swagger-ui.html | http://localhost:8080/openapi/employees |
+| Borrowings and notifications | http://localhost:9003/swagger-ui.html | http://localhost:8080/openapi/borrowings |
+| User profile | http://localhost:9004/swagger-ui.html | http://localhost:8080/openapi/users |
+
+The direct services also serve JSON at `/v3/api-docs`. Documentation is
+public when enabled and disabled by default. Keep `API_DOCS_ENABLED=false`
+in deployed environments. To call an API using **Try it out**, enter a valid
+Keycloak access token in **Authorize**. The API enforces its existing roles
+and ownership checks. Borrow and return requests respond with HTTP 202.
+Use `GET /api/v1/borrowings/{borrowingId}` to track the result once the
+borrowing appears in the read model.

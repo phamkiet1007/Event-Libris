@@ -1,5 +1,12 @@
 package com.sinzuki.borrowingservice.command.controller;
 
+import com.sinzuki.commonservice.model.ErrorMessage;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+
 import com.sinzuki.borrowingservice.command.RequestReturnCommand;
 import com.sinzuki.borrowingservice.command.StartBorrowingCommand;
 import com.sinzuki.borrowingservice.command.model.BorrowingRequestModel;
@@ -27,6 +34,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.UUID;
 import java.util.Optional;
 
+@ApiResponse(responseCode = "401", description = "Missing or invalid bearer token", content = @Content)
+@ApiResponse(responseCode = "403", description = "Insufficient role or required identity claim", content = @Content)
 @RestController
 @RequestMapping("/api/v1/borrowings")
 public class BorrowingCommandController {
@@ -39,9 +48,16 @@ public class BorrowingCommandController {
     }
 
     @PostMapping
+    @Operation(summary = "Submit a borrowing request", description = "USER must have a signed employeeId claim. If supplied, the body employeeId must match the claim. ADMIN must provide employeeId in the body.")
+    @ApiResponse(responseCode = "202", description = "Accepted with status PENDING. Poll the borrowing detail endpoint for BORROWED or REJECTED.",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = BorrowingSubmissionResponse.class)))
+    @ApiResponse(responseCode = "400", description = "Validation failed or ADMIN omitted employeeId. Bean Validation errors map field names to messages.",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(type = "object", additionalPropertiesSchema = String.class)))
     public ResponseEntity<BorrowingSubmissionResponse> borrow(
             @Valid @RequestBody BorrowingRequestModel model,
-            @AuthenticationPrincipal Jwt jwt,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
             Authentication authentication
     ) {
         String employeeId = resolveEmployeeId(model, jwt, authentication);
@@ -57,9 +73,15 @@ public class BorrowingCommandController {
     }
 
     @PostMapping("/{borrowingId}/return")
+    @Operation(summary = "Submit a return request", description = "USER can return their own borrowing. ADMIN can return any borrowing.")
+    @ApiResponse(responseCode = "202", description = "Accepted with status RETURN_PENDING. Poll the borrowing detail endpoint for RETURNED.",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = BorrowingSubmissionResponse.class)))
+    @ApiResponse(responseCode = "404", description = "Borrowing not found or inaccessible to the caller",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorMessage.class)))
     public ResponseEntity<BorrowingSubmissionResponse> returnBook(
             @PathVariable String borrowingId,
-            @AuthenticationPrincipal Jwt jwt,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
             Authentication authentication
     ) {
         if (!isAdmin(authentication)) {

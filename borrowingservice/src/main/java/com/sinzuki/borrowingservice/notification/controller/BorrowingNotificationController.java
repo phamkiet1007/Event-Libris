@@ -1,5 +1,12 @@
 package com.sinzuki.borrowingservice.notification.controller;
 
+import com.sinzuki.commonservice.model.ErrorMessage;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+
 import com.sinzuki.borrowingservice.notification.data.BorrowingNotification;
 import com.sinzuki.borrowingservice.notification.data.BorrowingNotificationRepository;
 import com.sinzuki.borrowingservice.notification.model.BorrowingNotificationResponse;
@@ -16,6 +23,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.util.List;
 
+@ApiResponse(responseCode = "401", description = "Missing or invalid bearer token", content = @Content)
+@ApiResponse(responseCode = "403", description = "Insufficient role or required identity claim", content = @Content)
 @RestController
 @RequestMapping("/api/v1/notifications")
 public class BorrowingNotificationController {
@@ -26,7 +35,9 @@ public class BorrowingNotificationController {
     }
 
     @GetMapping
-    public List<BorrowingNotificationResponse> getAll(@AuthenticationPrincipal Jwt jwt) {
+    @Operation(summary = "List borrowing notifications", description = "USER or ADMIN. The signed employeeId claim identifies the inbox.")
+    @ApiResponse(responseCode = "200", description = "Success", useReturnTypeSchema = true)
+    public List<BorrowingNotificationResponse> getAll(@Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
         String employeeId = requireEmployeeId(jwt);
         return repository.findAllByEmployeeIdOrderByCreatedAtDesc(employeeId)
                 .stream()
@@ -35,9 +46,13 @@ public class BorrowingNotificationController {
     }
 
     @PatchMapping("/{notificationId}/read")
+    @Operation(summary = "Mark a notification as read", description = "USER or ADMIN. The signed employeeId claim identifies the inbox.")
+    @ApiResponse(responseCode = "200", description = "Success", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "404", description = "Notification absent from the caller’s inbox",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorMessage.class)))
     public BorrowingNotificationResponse markRead(
             @PathVariable String notificationId,
-            @AuthenticationPrincipal Jwt jwt
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt
     ) {
         String employeeId = requireEmployeeId(jwt);
         BorrowingNotification notification = repository

@@ -1,5 +1,12 @@
 package com.sinzuki.borrowingservice.query.controller;
 
+import com.sinzuki.commonservice.model.ErrorMessage;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+
 import com.sinzuki.borrowingservice.query.GetAllBorrowingsQuery;
 import com.sinzuki.borrowingservice.query.GetBorrowingDetailQuery;
 import com.sinzuki.borrowingservice.query.model.BorrowingResponseModel;
@@ -19,6 +26,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.Optional;
 
+@ApiResponse(responseCode = "401", description = "Missing or invalid bearer token", content = @Content)
+@ApiResponse(responseCode = "403", description = "Insufficient role or required identity claim", content = @Content)
 @RestController
 @RequestMapping("/api/v1/borrowings")
 public class BorrowingQueryController {
@@ -29,8 +38,10 @@ public class BorrowingQueryController {
     }
 
     @GetMapping
+    @Operation(summary = "List borrowings", description = "USER sees borrowings for the signed employeeId claim. ADMIN sees all borrowings.")
+    @ApiResponse(responseCode = "200", description = "Success", useReturnTypeSchema = true)
     public List<BorrowingResponseModel> getAll(
-            @AuthenticationPrincipal Jwt jwt,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
             Authentication authentication
     ) {
         return queryGateway.query(
@@ -40,9 +51,13 @@ public class BorrowingQueryController {
     }
 
     @GetMapping("/{borrowingId}")
+    @Operation(summary = "Get the current borrowing status", description = "USER can read their own borrowing. ADMIN can read any borrowing. The read model can lag after submission.")
+    @ApiResponse(responseCode = "200", description = "Success", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "404", description = "Borrowing absent from the read model or inaccessible to the caller",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorMessage.class)))
     public BorrowingResponseModel getById(
             @PathVariable String borrowingId,
-            @AuthenticationPrincipal Jwt jwt,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
             Authentication authentication
     ) {
         Optional<BorrowingResponseModel> result = queryGateway.query(
