@@ -8,6 +8,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.Objects;
 
 @Entity
 @Table(name = "user_profiles")
@@ -24,6 +25,9 @@ public class UserProfile {
 
     @Column(name = "employee_id", length = 100)
     private String employeeId;
+
+    @Column(name = "email_notifications_enabled_at")
+    private Instant emailNotificationsEnabledAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -54,9 +58,24 @@ public class UserProfile {
     }
 
     void update(String email, String displayName, String employeeId) {
+        if (!Objects.equals(this.email, email) || !Objects.equals(this.employeeId, employeeId)) {
+            emailNotificationsEnabledAt = null;
+        }
         this.email = email;
         this.displayName = displayName;
         this.employeeId = employeeId;
+    }
+
+    void setEmailNotificationsEnabled(boolean enabled) {
+        if (!enabled) {
+            emailNotificationsEnabledAt = null;
+        } else if (emailNotificationsEnabledAt == null) {
+            emailNotificationsEnabledAt = Instant.now();
+        }
+    }
+
+    public boolean isEmailNotificationsEnabled() {
+        return emailNotificationsEnabledAt != null;
     }
 
     public String getUserId() {

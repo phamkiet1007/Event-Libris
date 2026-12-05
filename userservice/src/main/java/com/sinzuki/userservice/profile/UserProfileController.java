@@ -39,7 +39,7 @@ public class UserProfileController {
     @ResponseStatus(HttpStatus.OK)
     @Operation(summary = "Create or update your user profile", description = "USER or ADMIN. The JWT provides the subject and optional employeeId claim.")
     @ApiResponse(responseCode = "200", description = "Success", useReturnTypeSchema = true)
-    @ApiResponse(responseCode = "400", description = "Malformed request or invalid email or displayName.", content = @Content)
+    @ApiResponse(responseCode = "400", description = "Malformed request, invalid fields, or opt-in without a linked employee and verified email.", content = @Content)
     public UserProfileResponse saveCurrentProfile(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody UpdateUserProfileRequest request

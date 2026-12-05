@@ -37,6 +37,16 @@ public class UserProfileService {
                         employeeId
                 ));
 
+        Boolean enabled = request.emailNotificationsEnabled();
+        if (Boolean.TRUE.equals(enabled) && (employeeId == null || employeeId.isBlank()
+                || !Boolean.TRUE.equals(jwt.getClaimAsBoolean("email_verified"))
+                || !profile.getEmail().equalsIgnoreCase(jwt.getClaimAsString("email")))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Email notifications require an employee link and the verified Keycloak email");
+        }
+        if (enabled != null) {
+            profile.setEmailNotificationsEnabled(enabled);
+        }
         return UserProfileResponse.from(repository.save(profile));
     }
 

@@ -8,7 +8,8 @@ public record UserProfileResponse(
         String displayName,
         String employeeId,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        boolean emailNotificationsEnabled
 ) {
     static UserProfileResponse from(UserProfile profile) {
         return new UserProfileResponse(
@@ -17,7 +18,8 @@ public record UserProfileResponse(
                 profile.getDisplayName(),
                 profile.getEmployeeId(),
                 profile.getCreatedAt(),
-                profile.getUpdatedAt()
+                profile.getUpdatedAt(),
+                profile.isEmailNotificationsEnabled()
         );
     }
 }

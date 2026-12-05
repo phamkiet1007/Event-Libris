@@ -59,7 +59,7 @@ services:
         - CMD-SHELL
         - |
           topics=$$(kafka-topics --bootstrap-server kafka:29092 --list) || exit 1
-          for topic in book-borrowed-topic book-returned-topic; do
+          for topic in book-borrowed-topic book-returned-topic book-borrowed-topic-dlt book-returned-topic-dlt; do
             if ! printf '%s\n' "$$topics" | grep -Fxq "$$topic"; then
               kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$topic" --partitions 1 --replication-factor 1 || exit 1
             fi
@@ -267,6 +267,7 @@ services:
     environment:
       API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
       USER_SERVER_PORT: 9004
+      NOTIFICATION_LOOKUP_TOKEN: ${NOTIFICATION_LOOKUP_TOKEN:-}
       USER_DATASOURCE_URL: jdbc:postgresql://userdb:5432/${USER_DB_NAME:-event_libris_users}
       USER_DATASOURCE_USERNAME: ${USER_DB_USER:-event_libris}
       USER_DATASOURCE_PASSWORD: ${USER_DB_PASSWORD:?Set USER_DB_PASSWORD in .env}
@@ -285,6 +286,46 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:9004/actuator/health/readiness >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  mailpit:
+    image: axllent/mailpit:v1.31.4
+    profiles: ["email"]
+    ports:
+      - "127.0.0.1:${MAILPIT_HOST_PORT:-8025}:8025"
+
+  notificationworker:
+    profiles: ["email"]
+    build:
+      context: .
+      args:
+        SERVICE: notificationworker
+    environment:
+      NOTIFICATION_DATASOURCE_URL: jdbc:postgresql://userdb:5432/${USER_DB_NAME:-event_libris_users}
+      NOTIFICATION_DATASOURCE_USERNAME: ${USER_DB_USER:-event_libris}
+      NOTIFICATION_DATASOURCE_PASSWORD: ${USER_DB_PASSWORD:?Set USER_DB_PASSWORD in .env}
+      NOTIFICATION_USER_SERVICE_URL: http://userservice:9004
+      NOTIFICATION_LOOKUP_TOKEN: ${NOTIFICATION_LOOKUP_TOKEN:-}
+      NOTIFICATION_MAIL_FROM: ${NOTIFICATION_MAIL_FROM:-notifications@event-libris.test}
+      NOTIFICATION_SMTP_HOST: ${NOTIFICATION_SMTP_HOST:-mailpit}
+      NOTIFICATION_SMTP_PORT: ${NOTIFICATION_SMTP_PORT:-1025}
+      NOTIFICATION_SMTP_USERNAME: ${NOTIFICATION_SMTP_USERNAME:-}
+      NOTIFICATION_SMTP_PASSWORD: ${NOTIFICATION_SMTP_PASSWORD:-}
+      NOTIFICATION_SMTP_AUTH: ${NOTIFICATION_SMTP_AUTH:-false}
+      NOTIFICATION_SMTP_STARTTLS: ${NOTIFICATION_SMTP_STARTTLS:-false}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      kafka:
+        condition: service_healthy
+      userservice:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:9005/actuator/health/readiness >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 12
