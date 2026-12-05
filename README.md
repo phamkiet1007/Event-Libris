@@ -24,7 +24,8 @@ flowchart TB
     Client["API client"] <-->|Sign in| Keycloak["Keycloak"]
     Client -->|Bearer JWT| Gateway["API Gateway<br/>Eureka / Redis"]
     Gateway --> Library
-    Gateway --> Profile["User Profile API<br/>PostgreSQL"]
+    Gateway --> Profile["User Profile API"]
+    Profile -->|Profiles and consent| Postgres[(PostgreSQL)]
 
     subgraph Library["Library APIs"]
         direction LR
@@ -48,7 +49,7 @@ flowchart TB
 
     class Keycloak,Client identity
     class Gateway entry
-    class Books,Employees,Borrowings,Profile api
+    class Books,Employees,Borrowings,Profile,Postgres api
     class Axon axon
     class Kafka,Worker,Mail email
     style Library fill:#F0FDFA,stroke:#5EEAD4,color:#134E4A
