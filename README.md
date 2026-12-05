@@ -20,30 +20,28 @@ events to the email worker.
 ## System diagram
 
 ```mermaid
-flowchart TD
-    Keycloak["Keycloak"] -->|Issues JWT| Client["API client"]
-    Client -->|Bearer token| Gateway["API Gateway"]
-    Gateway -.->|Service discovery| Eureka["Eureka"]
-    Gateway -->|Rate limits| Redis[(Redis)]
+flowchart TB
+    Client["API client"] <-->|Sign in| Keycloak["Keycloak"]
+    Client -->|Bearer JWT| Gateway["API Gateway<br/>Eureka / Redis"]
+    Gateway --> Library["Library APIs<br/>Books, Employees,<br/>Borrowings"]
+    Gateway --> Profile["User Profile API<br/>PostgreSQL"]
 
-    Gateway --> Book["Book service"]
-    Gateway --> Employee["Employee service"]
-    Gateway --> Borrowing["Borrowing service"]
-    Gateway --> Profile["User Profile service"]
+    Library <-->|Commands and events| Axon["Axon Server"]
+    Library -->|Approval and return| Kafka["Apache Kafka"]
+    Kafka --> Worker["Email worker<br/>Opt-in only"]
+    Worker -->|SMTP| Mail["Mailpit / SMTP relay"]
 
-    Book <--> Axon["Axon Server"]
-    Employee <--> Axon
-    Borrowing <--> Axon
-    Book --> ReadModels[("Separate H2 read models")]
-    Employee --> ReadModels
-    Borrowing -->|Includes inbox| ReadModels
+    classDef identity fill:#F3E8FF,stroke:#7E22CE,color:#3B0764,stroke-width:1.5px
+    classDef entry fill:#DBEAFE,stroke:#1D4ED8,color:#172554,stroke-width:1.5px
+    classDef api fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:1.5px
+    classDef axon fill:#FEF3C7,stroke:#B45309,color:#451A03,stroke-width:1.5px
+    classDef email fill:#DCFCE7,stroke:#15803D,color:#14532D,stroke-width:1.5px
 
-    Borrowing -->|Approval and return events| Kafka["Apache Kafka"]
-    Kafka --> Worker["Email worker"]
-    Worker -->|Find opted-in recipient| Profile
-    Profile -->|Profiles and consent| Postgres[(PostgreSQL)]
-    Worker -->|Record delivery outcomes| Postgres
-    Worker -->|SMTP| Mail["Mailpit locally or SMTP relay"]
+    class Keycloak,Client identity
+    class Gateway entry
+    class Library,Profile api
+    class Axon axon
+    class Kafka,Worker,Mail email
 ```
 
 ## Project structure
