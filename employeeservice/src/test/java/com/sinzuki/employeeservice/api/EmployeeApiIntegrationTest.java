@@ -1,6 +1,7 @@
 package com.sinzuki.employeeservice.api;
 
 import com.sinzuki.commonservice.advice.ExceptionAdvice;
+import com.sinzuki.employeeservice.security.SecurityConfiguration;
 import com.sinzuki.employeeservice.command.command.CreateEmployeeCommand;
 import com.sinzuki.employeeservice.command.command.UpdateEmployeeCommand;
 import com.sinzuki.employeeservice.command.controller.EmployeeCommandController;
@@ -16,8 +17,14 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 
 import java.util.Optional;
+import java.util.List;
+import java.util.Map;
+import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = {EmployeeCommandController.class, EmployeeQueryController.class})
-@Import(ExceptionAdvice.class)
+@Import({ExceptionAdvice.class, SecurityConfiguration.class})
 class EmployeeApiIntegrationTest {
 
     @Autowired
@@ -50,11 +57,15 @@ class EmployeeApiIntegrationTest {
     @MockitoBean
     private EmployeeRepository employeeRepository;
 
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
     @Test
     void createEndpointValidatesRequestAndDispatchesCommand() throws Exception {
         when(commandGateway.sendAndWait(any())).thenReturn("employee-1");
 
         mockMvc.perform(post("/api/v1/employees")
+                        .with(adminJwt())
                         .contentType(APPLICATION_JSON)
                         .content("""
                                 {"firstName":"Kiet","lastName":"Pham","kin":"kin"}
@@ -76,6 +87,7 @@ class EmployeeApiIntegrationTest {
         when(commandGateway.sendAndWait(any())).thenReturn("employee-1");
 
         mockMvc.perform(put("/api/v1/employees/employee-1")
+                        .with(adminJwt())
                         .contentType(APPLICATION_JSON)
                         .content("""
                                 {"firstName":"Kiet","lastName":"Pham","kin":"kin","isDisciplined":true}
@@ -91,6 +103,7 @@ class EmployeeApiIntegrationTest {
     @Test
     void invalidCreateRequestReturnsBadRequestWithoutDispatchingCommand() throws Exception {
         mockMvc.perform(post("/api/v1/employees")
+                        .with(adminJwt())
                         .contentType(APPLICATION_JSON)
                         .content("""
                                 {"firstName":"","lastName":" ","kin":""}
@@ -109,8 +122,46 @@ class EmployeeApiIntegrationTest {
                 .when(queryGateway)
                 .query(any(GetEmployeeDetailQuery.class), any(ResponseType.class));
 
-        mockMvc.perform(get("/api/v1/employees/missing"))
+        mockMvc.perform(get("/api/v1/employees/missing").with(adminJwt()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Employee not found: missing"));
+    }
+
+    @Test
+    void userCannotReadEmployeeRecords() throws Exception {
+        mockMvc.perform(get("/api/v1/employees")
+                        .with(jwtFor("USER")))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(queryGateway);
+    }
+
+    @Test
+    void unauthenticatedRequestIsUnauthorized() throws Exception {
+        mockMvc.perform(get("/api/v1/employees"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private RequestPostProcessor adminJwt() {
+        return jwtFor("ADMIN");
+    }
+
+    private RequestPostProcessor jwtFor(String role) {
+        String token = "test-token-" + role;
+        Instant now = Instant.now();
+        Jwt jwt = Jwt.withTokenValue(token)
+                .header("alg", "RS256")
+                .issuer("http://localhost:8081/realms/event-libris")
+                .subject("test-user")
+                .audience(List.of("event-libris-api"))
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(300))
+                .claim("realm_access", Map.of("roles", List.of(role)))
+                .build();
+        when(jwtDecoder.decode(token)).thenReturn(jwt);
+        return request -> {
+            request.addHeader("Authorization", "Bearer " + token);
+            return request;
+        };
     }
 }

@@ -2,6 +2,8 @@ package com.sinzuki.employeeservice.query.projection;
 
 import com.sinzuki.employeeservice.command.data.Employee;
 import com.sinzuki.employeeservice.command.data.EmployeeRepository;
+import com.sinzuki.commonservice.integration.EmployeeEligibilityResponse;
+import com.sinzuki.commonservice.integration.GetEmployeeEligibilityQuery;
 import com.sinzuki.employeeservice.query.model.EmployeeResponseModel;
 import com.sinzuki.employeeservice.query.queries.GetAllEmployeesQuery;
 import com.sinzuki.employeeservice.query.queries.GetEmployeeDetailQuery;
@@ -32,6 +34,16 @@ public class EmployeeProjection {
     public Optional<EmployeeResponseModel> handle(GetEmployeeDetailQuery query) {
         return employeeRepository.findById(query.getId())
                 .map(this::toResponseModel);
+    }
+
+    @QueryHandler
+    public EmployeeEligibilityResponse handle(GetEmployeeEligibilityQuery query) {
+        return employeeRepository.findById(query.getEmployeeId())
+                .map(employee -> new EmployeeEligibilityResponse(
+                        true,
+                        Boolean.TRUE.equals(employee.getIsDisciplined())
+                ))
+                .orElseGet(() -> new EmployeeEligibilityResponse(false, false));
     }
 
     private EmployeeResponseModel toResponseModel(Employee employee) {

@@ -1,0 +1,236 @@
+name: event-libris
+
+services:
+  axonserver:
+    image: axoniq/axonserver:2024.2.6
+    hostname: axonserver
+    environment:
+      AXONIQ_AXONSERVER_DEVMODE_ENABLED: "true"
+      AXONIQ_AXONSERVER_NAME: axonserver
+      AXONIQ_AXONSERVER_STANDALONE: "true"
+    ports:
+      - "${AXON_HTTP_HOST_PORT:-18024}:8024"
+      - "${AXON_GRPC_HOST_PORT:-18124}:8124"
+    volumes:
+      - axon-data:/axonserver/data
+      - axon-events:/axonserver/events
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8024/actuator/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  redis:
+    image: redis:7.4.2-alpine
+    ports:
+      - "${REDIS_HOST_PORT:-6380}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3.3
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?Copy .env.example to .env and set KEYCLOAK_ADMIN_USER}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env}
+      KC_HOSTNAME: http://localhost:8081
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8081:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./keycloak/event-libris-realm.json:/opt/keycloak/data/import/event-libris-realm.json:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", ":</dev/tcp/127.0.0.1/9000"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 45s
+
+  keycloak-profile:
+    image: quay.io/keycloak/keycloak:26.3.3
+    entrypoint: ["/bin/bash", "/config/configure-user-profile.sh"]
+    environment:
+      KEYCLOAK_ADMIN_USER: ${KEYCLOAK_ADMIN_USER:?Set KEYCLOAK_ADMIN_USER in .env}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env}
+    volumes:
+      - ./keycloak/configure-user-profile.sh:/config/configure-user-profile.sh:ro
+      - ./keycloak/event-libris-user-profile.json:/config/event-libris-user-profile.json:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  discoveryserver:
+    build:
+      context: .
+      args:
+        SERVICE: discoveryserver
+    ports:
+      - "${DISCOVERY_HOST_PORT:-18761}:8761"
+    environment:
+      DISCOVERY_SERVER_PORT: 8761
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8761/actuator/health/readiness >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  bookservice:
+    build:
+      context: .
+      args:
+        SERVICE: bookservice
+    ports:
+      - "${BOOK_HOST_PORT:-9001}:9001"
+    environment:
+      BOOK_SERVER_PORT: 9001
+      BOOK_DATASOURCE_URL: jdbc:h2:file:/data/bookDB;DB_CLOSE_ON_EXIT=FALSE
+      BOOK_H2_CONSOLE_ENABLED: "false"
+      EUREKA_SERVER_URL: http://discoveryserver:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      AXON_SERVER_SERVERS: axonserver:8124
+      KEYCLOAK_ISSUER_URI: http://localhost:8081/realms/event-libris
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/event-libris/protocol/openid-connect/certs
+      KEYCLOAK_API_AUDIENCE: event-libris-api
+    volumes:
+      - book-data:/data
+    depends_on:
+      axonserver:
+        condition: service_healthy
+      discoveryserver:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      keycloak-profile:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:9001/actuator/health/readiness >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  employeeservice:
+    build:
+      context: .
+      args:
+        SERVICE: employeeservice
+    ports:
+      - "${EMPLOYEE_HOST_PORT:-9002}:9002"
+    environment:
+      EMPLOYEE_SERVER_PORT: 9002
+      EMPLOYEE_DATASOURCE_URL: jdbc:h2:file:/data/employeeDB;DB_CLOSE_ON_EXIT=FALSE
+      EMPLOYEE_H2_CONSOLE_ENABLED: "false"
+      EUREKA_SERVER_URL: http://discoveryserver:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      AXON_SERVER_SERVERS: axonserver:8124
+      KEYCLOAK_ISSUER_URI: http://localhost:8081/realms/event-libris
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/event-libris/protocol/openid-connect/certs
+      KEYCLOAK_API_AUDIENCE: event-libris-api
+    volumes:
+      - employee-data:/data
+    depends_on:
+      axonserver:
+        condition: service_healthy
+      discoveryserver:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      keycloak-profile:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:9002/actuator/health/readiness >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  borrowingservice:
+    build:
+      context: .
+      args:
+        SERVICE: borrowingservice
+    ports:
+      - "${BORROWING_HOST_PORT:-9003}:9003"
+    environment:
+      BORROWING_SERVER_PORT: 9003
+      BORROWING_DATASOURCE_URL: jdbc:h2:file:/data/borrowingDB;DB_CLOSE_ON_EXIT=FALSE
+      BORROWING_H2_CONSOLE_ENABLED: "false"
+      EUREKA_SERVER_URL: http://discoveryserver:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      AXON_SERVER_SERVERS: axonserver:8124
+      KEYCLOAK_ISSUER_URI: http://localhost:8081/realms/event-libris
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/event-libris/protocol/openid-connect/certs
+      KEYCLOAK_API_AUDIENCE: event-libris-api
+    volumes:
+      - borrowing-data:/data
+    depends_on:
+      axonserver:
+        condition: service_healthy
+      discoveryserver:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      keycloak-profile:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:9003/actuator/health/readiness >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  api-gateway:
+    build:
+      context: .
+      args:
+        SERVICE: api-gateway
+    ports:
+      - "${GATEWAY_HOST_PORT:-8080}:8080"
+    environment:
+      API_GATEWAY_PORT: 8080
+      EUREKA_SERVER_URL: http://discoveryserver:8761/eureka/
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      BOOK_SERVICE_URI: lb://bookservice
+      EMPLOYEE_SERVICE_URI: lb://employeeservice
+      BORROWING_SERVICE_URI: lb://borrowingservice
+      KEYCLOAK_ISSUER_URI: http://localhost:8081/realms/event-libris
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/event-libris/protocol/openid-connect/certs
+      KEYCLOAK_API_AUDIENCE: event-libris-api
+    depends_on:
+      redis:
+        condition: service_healthy
+      discoveryserver:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      keycloak-profile:
+        condition: service_completed_successfully
+      bookservice:
+        condition: service_healthy
+      employeeservice:
+        condition: service_healthy
+      borrowingservice:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/actuator/health/readiness >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+volumes:
+  axon-data:
+  axon-events:
+  book-data:
+  employee-data:
+  borrowing-data:
+  keycloak-data:

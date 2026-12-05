@@ -1,6 +1,14 @@
 spring:
   application:
     name: apigateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/event-libris}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8081/realms/event-libris/protocol/openid-connect/certs}
+          audiences:
+            - ${KEYCLOAK_API_AUDIENCE:event-libris-api}
   cloud:
     gateway:
       server:
@@ -28,6 +36,28 @@ spring:
                     redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_REPLENISH_RATE:10}
                     redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST_CAPACITY:20}
                     redis-rate-limiter.requestedTokens: 1
+            - id: borrowings
+              uri: ${BORROWING_SERVICE_URI:lb://borrowingservice}
+              predicates:
+                - Path=/api/v1/borrowings,/api/v1/borrowings/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@remoteAddressKeyResolver}"
+                    redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_REPLENISH_RATE:10}
+                    redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST_CAPACITY:20}
+                    redis-rate-limiter.requestedTokens: 1
+            - id: notifications
+              uri: ${BORROWING_SERVICE_URI:lb://borrowingservice}
+              predicates:
+                - Path=/api/v1/notifications,/api/v1/notifications/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@remoteAddressKeyResolver}"
+                    redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_REPLENISH_RATE:10}
+                    redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST_CAPACITY:20}
+                    redis-rate-limiter.requestedTokens: 1
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -38,3 +68,13 @@ eureka:
   client:
     service-url:
       defaultZone: ${EUREKA_SERVER_URL:http://localhost:8761/eureka/}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never

@@ -211,15 +211,14 @@ outside source code.
 
 ### Phase 2 - API Gateway and service discovery
 
-**Status:** In progress
+**Status:** Complete
 
 - [x] Confirm the current Discovery service configuration and service
       registration behavior.
 - [x] Add an API Gateway service if it is still missing after Phase 0.
 - [x] Route only to services and endpoints that actually exist.
-- [ ] Complete live Redis-backed verification of the request rate limiter;
-      the Redis token-bucket policy is configured and HTTP 429 behavior is
-      covered with a mocked limiter, but Redis could not be started locally.
+- [x] Verify the Redis-backed request rate limiter against the running Redis
+      container; a live Gateway request burst produced HTTP 429 responses.
 - [x] Verify gateway-to-service routing and service discovery with tests or a
       repeatable local smoke-test procedure.
 
@@ -240,103 +239,210 @@ to the available APIs using documented configuration.
 - Adopted the reference Gateway's Redis token-bucket policy: 10 requests per
   second, burst capacity 20, one requested token per request, keyed by remote
   client IP. Added Redis reactive client configuration and a Gateway test for
-  HTTP 429 behavior. A live Redis-backed rate-limit check remains pending
-  because no Redis server or responsive Docker engine is available in this
-  environment; the automated Gateway tests mock the limiter decision.
+  HTTP 429 behavior. Live verification completed against the user's Docker
+  Redis container: Gateway connected to Redis, created token-bucket keys, and
+  returned HTTP 429 after the configured test burst (1 request/second, burst
+  2). Downstream services were not running during this isolated limiter test,
+  so requests admitted by the limiter returned HTTP 503 at service discovery;
+  end-to-end Gateway routing had already been verified separately.
 
 ### Phase 3 - Borrowing workflow and Saga
 
-**Status:** Not started
+**Status:** Complete
 
-- [ ] Define the borrowing domain model and its API from the desired library
-      workflow.
-- [ ] Add the Borrowing service and required commands, events, aggregate, and
+- [x] Define the borrowing domain model and its API from the agreed library
+      workflow: Employees borrow available Books and may return them.
+- [x] Add the Borrowing service and required commands, events, aggregate, and
       persistence/event-store configuration.
-- [ ] Implement the distributed workflow as a Saga with explicit success,
+- [x] Implement the distributed workflow as a Saga with explicit success,
       rejection, and compensation paths.
-- [ ] Define how the workflow validates book availability and employee
+- [x] Define how the workflow validates book availability and employee
       eligibility, based on the capabilities completed in Phase 1.
-- [ ] Test successful borrowing, rejected borrowing, downstream failure,
-      compensation/rollback, and duplicate/replayed messages.
-- [ ] Document eventual-consistency expectations and observable outcomes for
+- [x] Test successful borrowing, rejected borrowing, downstream failure,
+      compensation/rollback, and duplicate/replayed command handling.
+- [x] Verify the distributed borrow/reject/return flows against a live Axon
+      Server with Book and Employee services running.
+- [x] Document eventual-consistency expectations and observable outcomes for
       clients.
 
 **Exit criteria:** the borrowing workflow is repeatable and its success and
 failure paths are covered by automated tests.
 
+**Progress (2026-12-05):**
+
+- Fixed Axon XStream deserialization of shared integration messages by
+  registering the Common integration package while retaining each service's
+  own auto-configuration package. Retaining those service packages is
+  necessary for Spring Data JPA to discover each service's repositories.
+- After the fix, tests passed: Book 19, Employee 14, and Borrowing 22.
+- Verified against the running Axon Server, Eureka, Book, Employee, and
+  Borrowing services: an eligible Employee borrowed an available Book and the
+  Book became unavailable; a second attempt for that Book was rejected; an
+  ineligible Employee was rejected; and returning the borrowed Book reached
+  `RETURNED` and made the Book available again.
+
 ### Phase 4 - User identity and authorization
 
-**Status:** Not started
+**Status:** Complete
 
-- [ ] Confirm which APIs should be public and which require authentication.
-- [ ] Add or complete User/authentication integration only for the agreed
-      identity provider and API requirements.
-- [ ] Validate JWT issuer, audience, and roles/scopes as appropriate; do not
-      accept unsigned or improperly validated tokens.
-- [ ] Test unauthenticated, authenticated, and unauthorized requests through
-      the Gateway and directly exposed services, as applicable.
-- [ ] Keep local identity-provider credentials and signing material out of Git.
+- [x] Confirm which APIs should be public and which require authentication.
+- [x] Add Keycloak JWT resource-server integration and role authorization for
+      the agreed API requirements.
+- [x] Verify live JWT signature, issuer, and audience validation using a token
+      issued by the configured Keycloak realm.
+- [x] Test unauthenticated, authenticated, and unauthorized requests through
+      the Gateway and directly exposed services using decoded JWT test tokens.
+- [x] Keep local identity-provider credentials and signing material out of Git.
 
 **Exit criteria:** protected APIs enforce the documented authorization rules,
 and security behavior has automated coverage.
 
+**Progress (2026-12-05):**
+
+- Decisions: require authentication on every API; use self-hosted Keycloak;
+  map `USER`/`ADMIN` realm roles from `realm_access.roles`; map a user's
+  `employeeId` claim to the Employee record. `USER` can read Books and access
+  only their own borrowings. `ADMIN` can manage Books and Employees and access
+  borrowings for any Employee.
+- Added JWT resource-server validation and role checks at both Gateway and
+  service entry points. Issuer, JWK set URI, and required audience are
+  configurable through `KEYCLOAK_ISSUER_URI`, `KEYCLOAK_JWK_SET_URI`, and
+  `KEYCLOAK_API_AUDIENCE`.
+- Borrowing creation uses the authenticated user's `employeeId` claim; a
+  `USER` cannot submit another Employee's ID. Borrowing lists are filtered by
+  Employee, and detail/return operations hide another Employee's record from
+  `USER`; `ADMIN` can access any record.
+- Automated security/API tests passed: Book 21, Employee 16, Borrowing 31,
+  Gateway 8. They exercise the real role converters and authorization filters
+  with mock-decoded tokens.
+- Live verification used a temporary Keycloak 26.3.3 realm and an actual
+  signed access token. The matching issuer/audience token passed JWT decoding
+  and reached role authorization (USER write returned 403); a token with the
+  wrong audience, a modified signature, and a mismatched configured issuer
+  each returned 401. The temporary server and credentials were removed and
+  were not added to the repository.
+
 ### Phase 5 - Notifications and event messaging
 
-**Status:** Not started
+**Status:** Complete
 
-- [ ] Identify which domain events need a notification and define their
+- [x] Identify which domain events need a notification and define their
       payload/ownership.
-- [ ] Add or complete the Notification service and Kafka integration if they
-      are required by the agreed behavior.
-- [ ] Make event handling safe for retries and duplicate delivery.
-- [ ] Externalize broker, mail, and template configuration; do not add real
-      credentials to repository files.
-- [ ] Test event consumption, failure/retry behavior, and notification
-      generation without requiring live external email delivery.
+- [x] Add an in-app notification inbox to the Borrowing service, consuming its
+      existing Axon events; no Kafka or email provider is required for this
+      agreed scope.
+- [x] Make event handling safe for retries and duplicate delivery.
+- [x] Keep external broker, mail, and template credentials out of scope; the
+      in-app delivery path requires no external provider secrets.
+- [x] Test event-to-notification mapping, persistence, duplicate replay,
+      ownership, read-state changes, and failure propagation without requiring
+      live external email delivery.
 
 **Exit criteria:** selected events result in predictable notifications, and
 message failures do not corrupt domain state or silently appear successful.
 
+**Progress (2026-12-05):**
+
+- Agreed notifications: borrowing approval, rejection, and return; delivery is
+  an in-app inbox scoped by the signed `employeeId` claim.
+- Added the inbox to Borrowing service and reused its Axon events. Stable IDs
+  derived from event type and borrowing ID prevent replay from creating
+  duplicates. The notification processor uses propagating error handlers so a
+  persistence failure is not acknowledged as a successful notification.
+- Added `GET /api/v1/notifications` and
+  `PATCH /api/v1/notifications/{notificationId}/read`; foreign notification
+  IDs are hidden with 404. Gateway routes and rate-limits the new endpoint.
+- Borrowing tests pass (42) for event mapping, JPA persistence, replay
+  idempotence, failure propagation, authorization, and read behavior; Gateway
+  tests pass (9), including route and access-control checks.
+- Live Compose verification completed with a signed Keycloak `USER` token:
+  an eligible employee borrowed an available book, reached `BORROWED`, and
+  received `BORROWING_APPROVED` in the employee-scoped inbox. Returning the
+  book reached `RETURNED` and produced `BORROWING_RETURNED` in that inbox.
+  The raw inbox response contained both notification types for the same
+  borrowing ID.
+
 ### Phase 6 - Local infrastructure and end-to-end operation
 
-**Status:** Not started
+**Status:** Complete
 
-- [ ] Add or update Dockerfiles and Compose configuration for the services
+- [x] Add or update Dockerfiles and Compose configuration for the services
       actually implemented.
-- [ ] Include only required infrastructure (for example Axon Server, Kafka,
+- [x] Include only required infrastructure (for example Axon Server, Kafka,
       Redis, database, or identity provider) and document why each is needed.
-- [ ] Check service names, ports, Docker build contexts, startup dependencies,
+- [x] Check service names, ports, Docker build contexts, startup dependencies,
       and health/readiness behavior.
-- [ ] Pin infrastructure image versions where practical instead of relying on
+- [x] Pin infrastructure image versions where practical instead of relying on
       floating `latest` tags.
-- [ ] Provide a safe example environment file with placeholders only; ensure
+- [x] Provide a safe example environment file with placeholders only; ensure
       real local secrets remain ignored by Git.
-- [ ] Verify the documented start, status, and shutdown commands on a clean
+- [x] Verify the documented start, status, and shutdown commands on a clean
       local setup.
 
 **Exit criteria:** a developer can start the required stack from documented
 instructions and reach the core flows without undocumented manual edits.
 
+**Progress (2026-12-05):**
+
+- Added a root Dockerfile and Compose stack for Axon Server, Redis, Keycloak,
+  Eureka, Gateway, and the Book, Employee, and Borrowing services. Kafka and a
+  separate database server are not needed for the implemented flows. Images
+  are version-pinned; H2 and Axon data use named volumes.
+- Added `.env.example`, ignored local `.env` credentials, imported the
+  Keycloak realm, and configured the required `employeeId` profile attribute
+  with a one-shot initializer.
+- Axon Server 2024.2.6 requires `AXONIQ_AXONSERVER_STANDALONE=true` to elect
+  local `_admin` and `default` context leaders. With that setting, a fresh
+  server and the existing persistent volumes both initialized `default`; an
+  Axon-backed Book list query succeeded without deleting persisted volumes.
+- Verified Compose configuration/build and a full stack start. Every container
+  became healthy and Book, Employee, Borrowing, and Gateway registered with
+  Eureka. A real Keycloak `USER` token with the expected issuer, audience,
+  role, and `employeeId` read Books through both the service and Gateway
+  (HTTP 200), read the notification inbox (HTTP 200), and was denied an
+  admin-only Book write (HTTP 403). Temporary test identities were removed.
+- Completed the end-to-end borrowing, approval-notification, return, and
+  return-notification flow through the Gateway. The test Book, Employee,
+  Borrowing, and notifications remain in the named local data volumes for
+  inspection; temporary Keycloak users and client were removed.
+- Stopped only the Event-Libris Compose project after verification; named
+  volumes were retained, and the unrelated Redis container remained running.
+
 ### Phase 7 - Quality, documentation, and final verification
 
-**Status:** Not started
+**Status:** Complete
 
-- [ ] Add or update unit, integration, and end-to-end tests for the agreed
+- [x] Add or update unit, integration, and end-to-end tests for the agreed
       core flows.
-- [ ] Review validation, error handling, logging, timeouts, retry behavior, and
+- [x] Review validation, error handling, logging, timeouts, retry behavior, and
       service health reporting.
-- [ ] Update the root README with architecture, prerequisites, setup, service
+- [x] Update the root README with architecture, prerequisites, setup, service
       ports, configuration, APIs, and test commands.
-- [ ] Document intentional differences from the reference project.
-- [ ] Run Maven tests/package for every service and the available
+- [x] Document intentional differences from the reference project.
+- [x] Run Maven tests/package for every service and the available
       end-to-end/Compose checks; record any environment-dependent checks that
       could not be run.
-- [ ] Review the final diff to ensure unrelated files, generated build output,
+- [x] Review the final diff to ensure unrelated files, generated build output,
       and secrets have not been included.
 
 **Exit criteria:** the repository builds as far as the available environment
 allows; tests and remaining limitations are documented; setup instructions
 match the implementation.
+
+**Progress (2026-12-05):**
+
+- The service suites passed earlier in this work: Common 3 tests, Book 21,
+  Employee 16, Borrowing 42, Gateway 9, and Discovery passed (its test count
+  was not recorded). All Compose images built successfully.
+- Completed live Compose health/readiness, Eureka, Keycloak JWT, role
+  authorization, Book read, and end-to-end borrowing/notification/return
+  checks. The stack was shut down without removing its data volumes.
+- Updated the README with Compose prerequisites, port mapping, infrastructure
+  roles, setup/status/log/shutdown commands, and data-retention guidance. It
+  also documents the intentional absence of Kafka, email delivery, and a
+  separate database server for the selected scope.
+- `git diff --check` passed. The pre-existing untracked `.idea/` directory was
+  preserved; no build output, local `.env`, or real credentials were added.
 
 ## 5. Capability map
 
@@ -346,10 +452,10 @@ match the implementation.
 | Book management with CQRS/Event Sourcing | `bookservice` | `bookservice` | 1 |
 | Employee management with CQRS/Event Sourcing | `employeeservice` | Local `employeeservice`; reconcile remote branch first | 0-1 |
 | Service registration/discovery | `discoverserver` | `discoveryserver` | 2 |
-| API routing and request controls | `apigateway` | `api-gateway` (routing and Redis rate limiting implemented; live Redis verification pending) | 2 |
-| Borrowing workflow and Saga | `borrowingservice` | New service | 3 |
-| User authentication/authorization | `userservice` | New service or agreed auth integration | 4 |
-| Event-based notifications | `notificationservice` | New service | 5 |
+| API routing and request controls | `apigateway` | `api-gateway` (routing and Redis rate limiting implemented and verified) | 2 |
+| Borrowing workflow and Saga | `borrowingservice` | New service (implemented and live Axon-verified) | 3 |
+| User authentication/authorization | `userservice` | Keycloak OIDC realm; JWT validation at Gateway and service APIs | 4 |
+| Event-based notifications | `notificationservice` | Borrowing service in-app inbox consuming Axon events | 5 |
 | Event store, broker, cache, database, containers | Root Compose/configuration | Root infrastructure configuration | 6 |
 | Project setup and usage docs | Reference README | Root `README.md` | 7 |
 
@@ -373,15 +479,21 @@ match the implementation.
 |---|---|---|
 | 0 - Baseline and reconciliation | Complete | Local main matches origin/main; local-only Employee work preserved. Baseline Common compilation issue was resolved in Phase 1; Discovery baseline test passed. |
 | 1 - Foundations and existing services | Complete | Aligned Spring Boot 3.5.16, Spring Cloud 2025.0.3, and Axon 4.13.2; removed unused Guava/AOP dependencies; documented and externalized environment-specific settings. Common (3), Book (13), Employee (13), Discovery (1) tests pass. Book/Employee HTTP API tests and upgraded-version Axon CRUD checks pass. |
-| 2 - Gateway and discovery | In progress | Gateway routes and Eureka registration verified for Book and Employee, in automated tests and live Axon/Eureka smoke test. Redis token-bucket limits (10/s, burst 20, per client IP) are configured and 429 behavior is tested with a mocked limiter; live Redis-backed verification remains pending. |
-| 3 - Borrowing workflow and Saga | Not started | |
-| 4 - User identity and authorization | Not started | |
-| 5 - Notifications and messaging | Not started | |
-| 6 - Local infrastructure | Not started | |
-| 7 - Quality and documentation | Not started | |
+| 2 - Gateway and discovery | Complete | Gateway routes and Eureka registration verified for Book and Employee, in automated tests and live Axon/Eureka smoke test. Redis token-bucket rate limiting verified against the live Redis container; HTTP 429 observed after the test burst. |
+| 3 - Borrowing workflow and Saga | Complete | Added the Borrowing CQRS service, cross-service eligibility and book reservation contracts, and borrow/return Sagas. Employee eligibility requires `isDisciplined=true`; APIs return 202 and expose eventual status. Common 3, Book 19, Employee 14, Gateway 5, and Borrowing 22 tests pass. Live Axon verification passed for eligible borrow, unavailable-book rejection, ineligible-employee rejection, and return with Book readiness restored. |
+| 4 - User identity and authorization | Complete | Mock-token API/security tests pass; live Keycloak token accepted only with the configured issuer, signature, and audience. Wrong issuer, audience, and signature rejected; role enforcement returned 403. |
+| 5 - Notifications and messaging | Complete | In-app notifications for approved/rejected/returned borrowing events; owner-scoped inbox and idempotent read updates. Borrowing (42) and Gateway (9) tests pass. Compose verified approval and return notifications end to end. No Kafka or email infrastructure was added for the agreed scope. |
+| 6 - Local infrastructure | Complete | Compose startup, healthy services, Eureka registration, Keycloak JWT authorization, Book reads, and approved borrowing/return notification flows verified; stack stopped and named volumes retained. |
+| 7 - Quality and documentation | Complete | Service test results recorded above; Compose images built; README updated; end-to-end notification flow verified; `git diff --check` passed. |
 
 ### Decision log
 
 | Decision | Rationale | Date |
 |---|---|---|
 | Use the reference project for architecture and behavior, not verbatim source copying, unless permission or an applicable license is established. | The reference repository currently has no root `LICENSE` file. | |
+| Only an existing Employee with `isDisciplined=true` may borrow a Book. | The user approved using the existing discipline field as the eligibility rule. | 2026-12-05 |
+| Borrowing endpoints acknowledge with HTTP 202 and expose progress through the borrowing query API. | The Saga spans services and completes asynchronously; clients need an observable pending state. | 2026-12-05 |
+| Share the Axon eligibility query and Book reservation commands through Common. | Axon Server distributes messages by their shared message types across independently running services. | 2026-12-05 |
+| Require Keycloak authentication for all APIs; grant `USER` read access to Books and ownership-scoped Borrowing access, with `ADMIN` managing Books/Employees and accessing all Borrowings. | Protect Employee data and prevent callers from borrowing or accessing records for another Employee. `employeeId` is supplied by the signed token for normal users. | 2026-12-05 |
+| Notify on borrowing approval, rejection, and return using a persistent in-app inbox scoped by `employeeId`. | The user selected these lifecycle outcomes and the in-app inbox channel; the Employee profile has no email address. | 2026-12-05 |
+| Implement the inbox in Borrowing service and consume existing Axon events instead of introducing Kafka. | Notifications are limited to Borrowing-owned events; reusing the existing event bus avoids an unnecessary broker and cross-service event-contract dependency. | 2026-12-05 |
