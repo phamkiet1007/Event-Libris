@@ -1,0 +1,81 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-profile
+spec:
+  activeDeadlineSeconds: 600
+  backoffLimit: 6
+  template:
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: Never
+      containers:
+        - name: configure-user-profile
+          image: quay.io/keycloak/keycloak:26.3.3
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              until (exec 3<>/dev/tcp/keycloak/8080) 2>/dev/null; do
+                sleep 2
+              done
+              exec /bin/bash /config/configure-user-profile.sh
+          env:
+            - name: KEYCLOAK_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: event-libris-secrets
+                  key: KEYCLOAK_ADMIN_USER
+            - name: KEYCLOAK_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: event-libris-secrets
+                  key: KEYCLOAK_ADMIN_PASSWORD
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: "2"
+              memory: 384Mi
+          volumeMounts:
+            - name: keycloak-profile
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: keycloak-profile
+          configMap:
+            name: keycloak-profile
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-topics
+spec:
+  activeDeadlineSeconds: 600
+  backoffLimit: 6
+  template:
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: Never
+      containers:
+        - name: provision-topics
+          image: confluentinc/cp-kafka:7.9.11
+          env:
+            - name: KAFKA_HEAP_OPTS
+              value: "-Xms64m -Xmx192m"
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              cub kafka-ready -b kafka:29092 1 60
+              for topic in book-borrowed-topic book-returned-topic book-borrowed-topic-dlt book-returned-topic-dlt; do
+                kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic "$topic" --partitions 1 --replication-factor 1
+              done
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: "2"
+              memory: 384Mi
